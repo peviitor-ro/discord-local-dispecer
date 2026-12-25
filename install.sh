@@ -530,6 +530,12 @@ Type=simple
 User=__USER__
 WorkingDirectory=__PROJECT_PATH__
 Environment="PATH=__UV_DIR__:/usr/local/bin:/usr/bin:/bin"
+Environment="UV_CACHE_DIR=__PROJECT_PATH__/.uv-cache"
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+ReadWritePaths=__PROJECT_PATH__
 ExecStartPre=__UV_BIN__ run __PROJECT_PATH__/tests/check_config.py
 ExecStart=__UV_BIN__ run __PROJECT_PATH__/discord-agent.py
 Restart=on-failure
