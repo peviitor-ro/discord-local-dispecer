@@ -1,16 +1,34 @@
 # 🤖 Discord Local Dispecer (`v0.0.1` — Bootstrap & Infrastructure)
 
-Un agent și dispecer AI ușor pentru **Raspberry Pi** care conectează un canal privat de **Discord** cu modele LLM rapide (**Groq**), izolat complet per director și administrat nativ prin `systemd`.
+Un agent/dispecer AI ușor pentru **Raspberry Pi**, care conectează un canal privat de **Discord** cu modele LLM prin **Groq**. Rulează ca serviciu `systemd`, izolat per director (fiecare folder are propriile fișiere `.env` și propria unitate de serviciu).
 
-## 📦 Ce generează `install.sh` (`v0.0.1`)
+## 📦 Ce conține acest repository (bootstrap)
 
-Rularea scriptului `./install.sh` pregătește automat întreaga arhitectură:
+În `v0.0.1`, repository-ul conține doar bootstrap-ul minim:
+* `install.sh` — scriptul de instalare/generare a structurii proiectului.
+* `README.md` — documentația de instalare și utilizare.
+* `LICENSE` — licența MIT.
+
+## 🛠️ Ce face `install.sh`
+
+Rularea `./install.sh` pregătește local arhitectura proiectului **fără să suprascrie** fișierele locale deja completate (`.env`, `providers/groq.env`, `rol_agent.info`, `discord-agent.py`).
+
+Scriptul:
+* instalează `curl` și `uv` dacă lipsesc;
+* creează directoarele `commands/`, `providers/`, `tests/`, `deploy/`;
+* generează/actualizează șabloanele: `.gitignore`, `.env.example`, `providers/groq.env.example`, `deploy/discord-local-dispecer.service.example`;
+* creează (dacă lipsesc) fișierele locale: `.env`, `providers/groq.env`, `rol_agent.info`, `discord-agent.py`;
+* generează validatorul `tests/check_config.py` și unitatea `deploy/<nume-folder>.service`;
+* pregătește mediul Python cu `uv` și rulează verificarea inițială de configurare.
+
+### Structura generată local
+
 * `commands/` — pachet pentru comenzile agentului (schelet în `v0.0.1`, pregătit pentru comenzi precum `!help`, `!check`).
-* `providers/` — configurarea și integrarea API-urilor LLM (`groq.env.example` + `groq.env`).
-* `tests/` — validatorul de pre-pornire (`check_config.py`).
-* `deploy/` — șablonul și unitatea `systemd` generată dinamic cu numele folderului curent.
-* `discord-agent.py` & `rol_agent.info` — punctul de intrare și definirea rolului agentului.
-* `.gitignore` & `.env.example` — protecție strictă pentru secretele locale.
+* `providers/` — configurare LLM (`groq.env.example` + `groq.env` local).
+* `tests/` — validator pre-pornire (`check_config.py`).
+* `deploy/` — șablon și unitate `systemd` generate pentru folderul curent.
+* `discord-agent.py` & `rol_agent.info` — entrypoint și rolul agentului.
+* `.gitignore` & `.env.example` — protecție pentru secretele locale.
 
 ---
 
@@ -25,8 +43,10 @@ chmod +x install.sh
 
 După rularea installer-ului:
 1. Completează cheile în `.env` și `providers/groq.env`.
-2. Validează configurarea: `uv run tests/check_config.py`.
+2. Validează configurarea: `uv run tests/check_config.py`
 3. Activează serviciul `systemd` folosind comenzile afișate la finalul instalării.
+
+> Notă: până completezi configurarea, `tests/check_config.py` va raporta cheile lipsă (comportament normal).
 
 ---
 
