@@ -1,25 +1,339 @@
 #!/usr/bin/env bash
-set -e
+set -Eeuo pipefail
+umask 077
+ulimit -c 0 2>/dev/null || true
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SERVICE_NAME="$(basename "$PROJECT_DIR")"
 CURRENT_USER="$(whoami)"
 
+# ── Igienă de secrete ─────────────────────────────────────────────────────────
+# Valorile trăiesc DOAR în memoria acestui proces Bash: nu sunt exportate,
+# nu apar în argv, nu sunt afișate și sunt șterse la ieșire (EXIT/INT/TERM).
+_SECRET_DISCORD_TOKEN=""
+_SECRET_GROQ_API_KEY=""
+
+cleanup_secrets() {
+    unset _SECRET_DISCORD_TOKEN _SECRET_GROQ_API_KEY
+}
+trap cleanup_secrets EXIT INT TERM
+
+# Plasă de siguranță pentru output-ul comenzilor externe (curl, uv etc.).
+# Pattern-urile statice sunt date la sed; valorile exacte ale secretelor sunt
+# înlocuite DOAR în Bash, ca să nu ajungă niciodată în argv-ul unui proces copil.
+redact_stream() {
+    local static_expr='s/[A-Za-z0-9_-]{24,}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}/***[BLOCKED_CREDENTIAL]***/g; s/gsk_[A-Za-z0-9_-]{20,}/***[BLOCKED_CREDENTIAL]***/g'
+    local line=""
+    sed -E "$static_expr" | while IFS= read -r line || [ -n "$line" ]; do
+        if [ -n "${_SECRET_DISCORD_TOKEN:-}" ]; then
+            line="${line//"$_SECRET_DISCORD_TOKEN"/***[BLOCKED_CREDENTIAL]***}"
+        fi
+        if [ -n "${_SECRET_GROQ_API_KEY:-}" ]; then
+            line="${line//"$_SECRET_GROQ_API_KEY"/***[BLOCKED_CREDENTIAL]***}"
+        fi
+        printf '%s\n' "$line"
+    done
+}
+
+assert_secrets_untracked() {
+    if git -C "$PROJECT_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+        local f=""
+        for f in .env providers/groq.env; do
+            if git -C "$PROJECT_DIR" ls-files --error-unmatch "$f" >/dev/null 2>&1; then
+                echo "❌ REFUZ INSTALAREA: '$f' este urmărit de Git!" >&2
+                echo "   Resetează imediat cheile și elimină fișierul din istoric înainte de a continua." >&2
+                exit 1
+            fi
+        done
+    fi
+}
+
+# Mod interactiv DOAR cu TTY real; un agent / LLM / CI cu stdin capturat
+# nu poate introduce sau citi niciun secret.
+INTERACTIVE=0
+FORCE_RENEW=0
+NON_INTERACTIVE=0
+VERSION_SWITCH=0
+VERSION_TARGET=""
+VERSION_YES=0
+for arg in "$@"; do
+    case "$arg" in
+        --non-interactive)
+            NON_INTERACTIVE=1
+            ;;
+        --renew|--reconfigure)
+            FORCE_RENEW=1
+            ;;
+        --yes)
+            VERSION_YES=1
+            ;;
+        --version=*)
+            VERSION_SWITCH=1
+            VERSION_TARGET="${arg#--version=}"
+            ;;
+        --version)
+            VERSION_SWITCH=1
+            ;;
+        -version)
+            VERSION_SWITCH=1
+            ;;
+        --help|-h)
+            echo "Utilizare: ./install.sh [--non-interactive | --renew | --version <v0.0.1|v0.0.2|latest> [--yes]]"
+            echo "  (implicit)         completează doar cheile goale, păstrează restul"
+            echo "  --renew            reîntreabă toate valorile; ENTER = păstrează cea veche"
+            echo "                     (alias: --reconfigure; necesită terminal real / TTY)"
+            echo "  --non-interactive  nu cere secrete, generează doar structura și șabloanele"
+            echo "  --version          schimbă versiunea bootstrap-ului (clean slate, distructiv)"
+            echo "                     necesită TTY real sau --yes; incompatibil cu --renew / --non-interactive"
+            echo "  --yes              confirmă automat operațiunile distructive (fără prompt interactiv)"
+            exit 0
+            ;;
+        *)
+            echo "❌ Opțiune necunoscută: $arg" >&2
+            exit 2
+            ;;
+    esac
+done
+
+if [ "$NON_INTERACTIVE" -eq 1 ] && [ "$FORCE_RENEW" -eq 1 ]; then
+    echo "❌ --renew și --non-interactive nu pot fi folosite împreună." >&2
+    exit 2
+fi
+
+if [ "$VERSION_SWITCH" -eq 1 ] && { [ "$FORCE_RENEW" -eq 1 ] || [ "$NON_INTERACTIVE" -eq 1 ]; } && [ "$VERSION_YES" -eq 0 ]; then
+    echo "❌ --version este incompatibil cu --renew sau --non-interactive fără --yes." >&2
+    exit 2
+fi
+
+if [ "$NON_INTERACTIVE" -eq 0 ] && [ -t 0 ] && [ -t 1 ] && [ "${TERM:-dumb}" != "dumb" ]; then
+    INTERACTIVE=1
+fi
+
+if [ "$FORCE_RENEW" -eq 1 ] && [ "$INTERACTIVE" -ne 1 ]; then
+    echo "❌ --renew necesită un terminal real (TTY), pentru a nu expune secrete către un agent/LLM/CI." >&2
+    exit 1
+fi
+
+if [ "$VERSION_SWITCH" -eq 1 ] && [ "$INTERACTIVE" -ne 1 ] && [ "$VERSION_YES" -eq 0 ]; then
+    echo "❌ --version necesită un terminal real (TTY) sau --yes, pentru a nu expuse secrete către un agent/LLM/CI." >&2
+    exit 1
+fi
+
+if [ "$NON_INTERACTIVE" -eq 0 ] && [ -t 0 ] && [ -t 1 ] && [ "${TERM:-dumb}" != "dumb" ]; then
+    INTERACTIVE=1
+fi
+
+if [ "$FORCE_RENEW" -eq 1 ] && [ "$INTERACTIVE" -ne 1 ]; then
+    echo "❌ --renew necesită un terminal real (TTY), pentru a nu expune secrete către un agent/LLM/CI." >&2
+    exit 1
+fi
+
+env_key_empty() {
+    local file="$1" key="$2" line="" val=""
+    [ -f "$file" ] || return 0
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+            "$key"=*)
+                val="${line#*=}"
+                val="${val#\"}" ; val="${val%\"}"
+                val="${val#\'}" ; val="${val%\'}"
+                [ -z "$(printf '%s' "$val" | tr -d '[:space:]')" ]
+                return $?
+                ;;
+        esac
+    done < "$file"
+    return 0
+}
+
+# Scrie o valoare fără s-o pună în argv-ul niciunui proces copil și fără s-o afișeze.
+set_env_var() {
+    local file="$1" key="$2" value="$3" content="" new_content="" line="" found=0
+    umask 077
+    [ -f "$file" ] || : > "$file"
+    chmod 600 "$file"
+    content="$(cat "$file")"
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+            "$key"=*)
+                new_content+="$key=$value"$'\n'
+                found=1
+                ;;
+            *)
+                new_content+="$line"$'\n'
+                ;;
+        esac
+    done <<< "$content"
+    if [ "$found" -eq 0 ]; then
+        new_content+="$key=$value"$'\n'
+    fi
+    printf '%s' "$new_content" > "$file"
+    chmod 600 "$file"
+    unset content new_content line
+}
+
+prompt_secret() {
+    local key="$1" file="$2" instructions="$3" value="" has_current=0
+    if env_key_empty "$file" "$key"; then
+        has_current=0
+    else
+        has_current=1
+    fi
+    if [ "$has_current" -eq 1 ] && [ "$FORCE_RENEW" -eq 0 ]; then
+        echo "   ✅ $key este deja configurat (păstrat, neafișat)."
+        return 0
+    fi
+    printf '\n%s\n' "$instructions"
+    if [ "$has_current" -eq 1 ]; then
+        printf '🔐 %s (ENTER = păstrez valoarea actuală; nu se afișează): ' "$key"
+    else
+        printf '🔐 %s (nu se afișează; ENTER ca să sari): ' "$key"
+    fi
+    if ! read -rs value; then value=""; fi
+    printf '\n'
+    if [ -n "$value" ]; then
+        set_env_var "$file" "$key" "$value"
+        case "$key" in
+            DISCORD_TOKEN) _SECRET_DISCORD_TOKEN="$value" ;;
+            GROQ_API_KEY)  _SECRET_GROQ_API_KEY="$value" ;;
+        esac
+        echo "   ✅ $key salvat (mod 600, neafișat)."
+    elif [ "$has_current" -eq 1 ]; then
+        echo "   ⏭️  $key păstrat (neschimbat, neafișat)."
+    else
+        echo "   ⏭️  $key lăsat gol."
+    fi
+    unset value
+}
+
+prompt_value() {
+    local key="$1" file="$2" default="$3" instructions="$4" numeric="${5:-0}" value="" has_current=0
+    if env_key_empty "$file" "$key"; then
+        has_current=0
+    else
+        has_current=1
+    fi
+    if [ "$has_current" -eq 1 ] && [ "$FORCE_RENEW" -eq 0 ]; then
+        echo "   ✅ $key este deja configurat (păstrat, neafișat)."
+        return 0
+    fi
+    printf '\n%s\n' "$instructions"
+    while :; do
+        if [ "$has_current" -eq 1 ]; then
+            printf '➡️  %s (ENTER = păstrez valoarea actuală, neafișată): ' "$key"
+        else
+            printf '➡️  %s [%s]: ' "$key" "$default"
+        fi
+        if ! read -r value; then value=""; fi
+        if [ -z "$value" ]; then
+            if [ "$has_current" -eq 1 ]; then
+                echo "   ⏭️  $key păstrat (neschimbat, neafișat)."
+                unset value
+                return 0
+            fi
+            value="$default"
+        fi
+        if [ "$numeric" = "1" ] && [[ ! "$value" =~ ^[0-9]+$ ]]; then
+            echo "   ❌ $key trebuie să conțină doar cifre (valoarea nu este afișată). Încearcă din nou."
+            continue
+        fi
+        break
+    done
+    set_env_var "$file" "$key" "$value"
+    echo "   ✅ $key salvat."
+    unset value
+}
+
 echo "=================================================="
-echo "🏗️  Discord Local Dispecer — Installer v0.0.1"
+echo "🏗️  Discord Local Dispecer — Installer v0.0.2"
 echo "📁 Director: $PROJECT_DIR"
 echo "👤 Utilizator: $CURRENT_USER"
 echo "=================================================="
 
+assert_secrets_untracked
+
+# ── Selector de versiune (clean slate, distructiv) ─────────────────────────────
+switch_version() {
+    local target="$1" src_base="https://raw.githubusercontent.com/peviitor-ro/discord-local-dispecer"
+    local ref="" tag_files="install.sh README.md LICENSE" f="" tmpdir="" ok=0
+
+    # Resolvează versiunea: tag local → git show; altfel raw.githubusercontent
+    if git -C "$PROJECT_DIR" rev-parse --verify --quiet "refs/tags/$target" >/dev/null 2>&1; then
+        ref="$target"
+    elif [ "$target" = "latest" ]; then
+        ref="main"
+    else
+        echo "❌ Versiune necunoscută: '$target'. Folosește v0.0.1, v0.0.2 sau latest." >&2
+        return 1
+    fi
+
+    if [ "$VERSION_YES" -eq 0 ] && [ "$INTERACTIVE" -eq 1 ]; then
+        echo ""
+        echo "⚠️  Se șterg TOATE fișierele locale, inclusiv .env și providers/groq.env."
+        echo "    Sursa: $ref ($src_base/$ref/...). Nu se păstrează nimic din configurarea veche."
+        printf '🔐 Sigur? [y/N]: '
+        if ! read -r confirm; then confirm=""; fi
+        case "$confirm" in
+            y|Y) ;;
+            *) echo "Anulat."; return 1 ;;
+        esac
+    fi
+
+    tmpdir="$(mktemp -d)"
+    for f in $tag_files; do
+        if [ "$ref" = "main" ] || git -C "$PROJECT_DIR" rev-parse --verify --quiet "refs/tags/$target" >/dev/null 2>&1; then
+            if git -C "$PROJECT_DIR" rev-parse --verify --quiet "refs/tags/$target" >/dev/null 2>&1; then
+                git -C "$PROJECT_DIR" show "$ref:$f" > "$tmpdir/$f" 2>/dev/null || ok=1
+            else
+                curl -LsSf "$src_base/$ref/$f" 2>&1 | redact_stream > "$tmpdir/$f" || ok=1
+            fi
+        fi
+        if [ ! -s "$tmpdir/$f" ]; then
+            echo "❌ Fișierul $f este gol sau lipsă din sursa $ref." >&2
+            rm -rf "$tmpdir"
+            return 1
+        fi
+    done
+    unset ok
+
+    # Clean slate: șterge tot local, mai puțin .git
+    find "$PROJECT_DIR" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} + 2>/dev/null || true
+
+    # Scrie cele 3 fișiere exact din versiunea cerută
+    for f in $tag_files; do
+        cp "$tmpdir/$f" "$PROJECT_DIR/$f"
+    done
+    rm -rf "$tmpdir"
+
+    echo "✅ Versiunea $ref aplicată (install.sh, README.md, LICENSE)."
+
+    # Pentru latest rulează automat installerul nou
+    if [ "$target" = "latest" ]; then
+        echo "🔄 Rulare automată a installerului nou..."
+        exec bash "$PROJECT_DIR/install.sh"
+    fi
+}
+
+if [ "$VERSION_SWITCH" -eq 1 ]; then
+    if [ -z "$VERSION_TARGET" ]; then
+        echo "❌ --version necesită o valoare: v0.0.1 | v0.0.2 | latest" >&2
+        exit 2
+    fi
+    switch_version "$VERSION_TARGET" || exit 1
+    exit 0
+fi
+
 # 1. Instalare unelte de sistem (curl + uv)
 if ! command -v curl >/dev/null 2>&1; then
     echo "📦 Instalare curl..."
-    sudo apt-get update && sudo apt-get install -y curl
+    sudo apt-get update 2>&1 | redact_stream
+    sudo apt-get install -y curl 2>&1 | redact_stream
 fi
 
 if ! command -v uv >/dev/null 2>&1 && [ ! -f "$HOME/.local/bin/uv" ]; then
     echo "⚡ Instalare uv..."
-    curl -LsSf https://astral.sh/uv/install.sh | sh
+    uv_script="$(curl -LsSf https://astral.sh/uv/install.sh 2>&1 | redact_stream)"
+    printf '%s\n' "$uv_script" | sh
+    unset uv_script
     export PATH="$HOME/.local/bin:$PATH"
 else
     echo "✅ uv este deja instalat."
@@ -27,10 +341,12 @@ fi
 
 UV_BIN="$(command -v uv || echo "$HOME/.local/bin/uv")"
 UV_DIR="$(dirname "$UV_BIN")"
+MAIN_ENV_FILE="$PROJECT_DIR/.env"
+GROQ_ENV_FILE="$PROJECT_DIR/providers/groq.env"
 
 # 2. Creare arhitectură de foldere
 echo "📂 Creare structură de directoare..."
-mkdir -p "$PROJECT_DIR"/{commands,providers,tests,deploy}
+mkdir -p "$PROJECT_DIR"/{commands,providers,security,tests,deploy}
 
 # 3. Generare .gitignore
 cat << 'INNER' > "$PROJECT_DIR/.gitignore"
@@ -42,13 +358,15 @@ cat << 'INNER' > "$PROJECT_DIR/.gitignore"
 __pycache__/
 *.py[cod]
 workspace/
+.uv-cache/
 INNER
 
-# 4. Generare șabloane .example
+# 4. Generare șabloane .example (fără valori reale)
 cat << 'INNER' > "$PROJECT_DIR/.env.example"
 DISCORD_TOKEN=""
 DISCORD_CHANNEL_ID=
 DISCORD_USER_ID=
+COOLDOWN_SECONDS=2
 INNER
 
 cat << 'INNER' > "$PROJECT_DIR/providers/groq.env.example"
@@ -60,9 +378,38 @@ TIMEOUT_SECONDS=25
 INNER
 
 # 5. Generare fișiere locale .env (fără a suprascrie dacă există deja)
-[ -f "$PROJECT_DIR/.env" ] || cp "$PROJECT_DIR/.env.example" "$PROJECT_DIR/.env"
-[ -f "$PROJECT_DIR/providers/groq.env" ] || cp "$PROJECT_DIR/providers/groq.env.example" "$PROJECT_DIR/providers/groq.env"
-chmod 600 "$PROJECT_DIR/.env" "$PROJECT_DIR/providers/groq.env"
+[ -f "$MAIN_ENV_FILE" ] || cp "$PROJECT_DIR/.env.example" "$MAIN_ENV_FILE"
+[ -f "$GROQ_ENV_FILE" ] || cp "$PROJECT_DIR/providers/groq.env.example" "$GROQ_ENV_FILE"
+chmod 600 "$MAIN_ENV_FILE" "$GROQ_ENV_FILE"
+
+# 5b. Configurare ghidată (doar în TTY real; niciodată prin agent/LLM/CI)
+if [ "$INTERACTIVE" -eq 1 ]; then
+    echo ""
+    if [ "$FORCE_RENEW" -eq 1 ]; then
+        echo "🔧 Re-configurare ghidată (--renew): ENTER la orice pas păstrează valoarea veche."
+    else
+        echo "🔧 Configurare ghidată:"
+    fi
+    echo "   ⚠️  NU lipi aceste valori în chat, GitHub Issue sau către vreun LLM/AI."
+    echo "   ⚠️  Dacă le-ai partajat deja, resetează-le imediat (Developer Portal / Groq Console)."
+
+    prompt_secret "DISCORD_TOKEN" "$MAIN_ENV_FILE" \
+        "1) DISCORD_TOKEN — Discord Developer Portal → Application → Bot → Reset Token."
+
+    prompt_value "DISCORD_CHANNEL_ID" "$MAIN_ENV_FILE" "0" \
+        "2) DISCORD_CHANNEL_ID — Discord: Settings → Advanced → Developer Mode ON → right-click pe canal → Copy Channel ID." "1"
+
+    prompt_value "DISCORD_USER_ID" "$MAIN_ENV_FILE" "0" \
+        "3) DISCORD_USER_ID — cu Developer Mode ON → right-click pe propriul avatar → Copy User ID." "1"
+
+    prompt_secret "GROQ_API_KEY" "$GROQ_ENV_FILE" \
+        "4) GROQ_API_KEY — https://console.groq.com/keys → Create API Key."
+
+    prompt_value "COOLDOWN_SECONDS" "$MAIN_ENV_FILE" "2" \
+        "5) COOLDOWN_SECONDS — interval minim între mesaje (anti-spam), implicit 2 secunde." "1"
+else
+    echo "ℹ️  Mod non-interactiv (fără TTY): nu am citit niciun secret."
+fi
 
 # 6. Generare rol_agent.info (dacă nu există)
 if [ ! -f "$PROJECT_DIR/rol_agent.info" ]; then
@@ -75,6 +422,7 @@ fi
 # 7. Generare fișiere de inițializare pachete Python
 touch "$PROJECT_DIR/commands/__init__.py"
 touch "$PROJECT_DIR/providers/__init__.py"
+touch "$PROJECT_DIR/security/__init__.py"
 touch "$PROJECT_DIR/tests/__init__.py"
 
 # 8. Generare validator configurare: tests/check_config.py
@@ -198,21 +546,42 @@ sed -e "s|__SERVICE_NAME__|$SERVICE_NAME|g" \
     -e "s|__UV_BIN__|$UV_BIN|g" \
     "$SERVICE_TEMPLATE" > "$SERVICE_FILE"
 
-# 11. Pre-sincronizare dependențe uv și rulare check inițial
+# 11. Pre-sincronizare dependențe uv și verificare automată
 echo "🐍 Pregătire mediu Python..."
-"$UV_BIN" sync --script "$PROJECT_DIR/tests/check_config.py"
-"$UV_BIN" sync --script "$PROJECT_DIR/discord-agent.py"
+"$UV_BIN" sync --script "$PROJECT_DIR/tests/check_config.py" 2>&1 | redact_stream
+"$UV_BIN" sync --script "$PROJECT_DIR/discord-agent.py" 2>&1 | redact_stream
 
 echo ""
-echo "🔍 Rezultat verificare inițială:"
-"$UV_BIN" run "$PROJECT_DIR/tests/check_config.py" || true
+echo "🔍 Verificare configurare:"
+if [ "$INTERACTIVE" -eq 1 ]; then
+    if ! "$UV_BIN" run "$PROJECT_DIR/tests/check_config.py" 2>&1 | redact_stream; then
+        echo "❌ Configurarea nu e completă. Rulează din nou ./install.sh sau completează manual variabilele marcate." >&2
+        exit 1
+    fi
+else
+    "$UV_BIN" run "$PROJECT_DIR/tests/check_config.py" 2>&1 | redact_stream || true
+fi
+
+if compgen -G "$PROJECT_DIR/tests/test_*.py" >/dev/null 2>&1; then
+    echo ""
+    echo "🧪 Verificări de securitate (teste unitare):"
+    if ! (cd "$PROJECT_DIR" && "$UV_BIN" run python -m unittest discover -s tests -p 'test_*.py') 2>&1 | redact_stream; then
+        echo "❌ Testele de securitate au eșuat. Instalarea nu trebuie considerată validă." >&2
+        exit 1
+    fi
+fi
 
 echo "=================================================="
-echo "✅ Instalare v0.0.1 finalizată!"
-echo "👉 Următorii pași:"
-echo "   1. Completează cheile în .env și providers/groq.env"
-echo "   2. Rulează: uv run tests/check_config.py"
-echo "   3. Instalează serviciul:"
+echo "✅ Instalare finalizată!"
+if [ "$INTERACTIVE" -eq 1 ]; then
+    echo "👉 Activează serviciul systemd:"
+else
+    echo "👉 Următorii pași:"
+    echo "   1. Rulează ./install.sh într-un terminal real pentru configurare ghidată"
+    echo "      (sau ./install.sh --renew pentru a re-intreba valorile; fără LLM/AI)."
+    echo "   2. Validează: uv run tests/check_config.py"
+    echo "   3. Activează serviciul systemd:"
+fi
 echo "      sudo cp $SERVICE_FILE /etc/systemd/system/"
 echo "      sudo systemctl daemon-reload && sudo systemctl enable --now $SERVICE_NAME"
 echo "=================================================="
