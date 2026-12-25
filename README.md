@@ -42,7 +42,26 @@ chmod +x install.sh
 ```
 
 După rularea installer-ului:
-1. Completează cheile în `.env` și `providers/groq.env`.
+1. Completează variabilele de configurare în fișierele locale (folosește **exact** numele de mai jos, deoarece codul Python le citește după aceste nume).
+
+   **Fișier:** `.env`
+   ```env
+   DISCORD_TOKEN=
+   DISCORD_CHANNEL_ID=
+   DISCORD_USER_ID=
+   ```
+
+   **Fișier:** `providers/groq.env`
+   ```env
+   GROQ_API_KEY=
+   GROQ_MODEL="llama-3.3-70b-versatile"
+   MAX_INPUT_CHARS=24000
+   MAX_OUTPUT_TOKENS=4096
+   TIMEOUT_SECONDS=25
+   ```
+
+   > Completează doar valorile tale locale în aceste fișiere. Nu le publica în Git (`.env` și `*.env` sunt ignorate; în repo rămân doar `*.env.example`).
+
 2. Validează configurarea: `uv run tests/check_config.py`
 3. Activează serviciul `systemd` folosind comenzile afișate la finalul instalării.
 
