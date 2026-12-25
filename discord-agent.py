@@ -1,0 +1,77 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = [
+#     "discord.py",
+#     "python-dotenv",
+# ]
+# ///
+
+"""Discord Local Dispecer v0.0.2 — punct de intrare.
+
+Securitate: allowlist strict (#1) înainte de orice procesare și redactare
+a secretelor în loguri / mesaje de eroare (#2).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import sys
+from pathlib import Path
+
+import discord
+from dotenv import dotenv_values
+
+from security.allowlist import is_message_allowed, load_allowlist
+from security.redaction import (
+    SecretRegistry,
+    configure_safe_logging,
+    friendly_error_message,
+)
+
+ROOT_DIR = Path(__file__).resolve().parent
+MAIN_ENV = ROOT_DIR / ".env"
+GROQ_ENV = ROOT_DIR / "providers" / "groq.env"
+
+secrets = SecretRegistry.from_env(MAIN_ENV, GROQ_ENV)
+configure_safe_logging(secrets)
+logger = logging.getLogger("discord_local_dispecer")
+
+
+async def main() -> None:
+    env = dotenv_values(MAIN_ENV)
+    token = (env.get("DISCORD_TOKEN") or "").strip()
+    del env
+    if not token:
+        raise RuntimeError("DISCORD_TOKEN lipsește din .env")
+
+    allowlist = load_allowlist(MAIN_ENV)
+    intents = discord.Intents.default()
+    intents.message_content = True
+    client = discord.Client(intents=intents)
+
+    @client.event
+    async def on_message(message: discord.Message) -> None:
+        # ── Guard unic la intrare: tot restul e ignorat silențios ──
+        if not is_message_allowed(message, allowlist):
+            return
+        try:
+            # Bricks următoare: comenzi + provider Groq (#4, #5)
+            pass
+        except Exception as exc:
+            logger.error("Eroare la procesare: %s", secrets.redact(str(exc)))
+            await message.channel.send(friendly_error_message())
+
+    @client.event
+    async def on_ready() -> None:
+        logger.info("Agent pornit cu allowlist activ (canal + utilizator).")
+
+    await client.start(token)
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except (RuntimeError, ValueError) as exc:
+        print(f"❌ {secrets.redact(str(exc))}", file=sys.stderr)
+        sys.exit(1)
