@@ -122,6 +122,35 @@ După configurare, rulează `./install.sh` într-un terminal real: installerul p
 
 ---
 
+## ☁️ GroqCloud — setări (obținere `GROQ_API_KEY` și model)
+
+Răspunsurile sunt generate prin [GroqCloud](https://console.groq.com/). Cheia API se obține din consolă și se introduce **doar** prin installer, în terminal real.
+
+### 1. Obține cheia API
+
+1. Autentifică-te în [Groq Console](https://console.groq.com/).
+2. Mergi la **API Keys** → **`https://console.groq.com/keys`** → **Create API Key**.
+3. Copiază cheia imediat (**se afișează o singură dată**); dacă o pierzi, generează alta și șterge-o pe cea veche.
+
+> ⚠️ **NU lipi cheia în chat, GitHub Issue sau către vreun LLM/AI.** Dacă ai partajat-o deja, reseteaz-o imediat din Groq Console (*Delete* → *Create API Key*).
+
+### 2. Introdu cheia în configurare
+
+- La instalarea inițială, `./install.sh` o cere la **pasul 4 (`GROQ_API_KEY`)**, fără să o afișeze.
+- Pentru a o schimba ulterior, rulează `./install.sh --renew` într-un terminal real (TTY) și introdu noua cheie la pasul 4; ENTER păstrează valoarea veche, neafișată.
+
+Cheia este salvată în `providers/groq.env` cu permisiuni `chmod 600` și nu e urmărită de Git (în repo rămâne doar `providers/groq.env.example`).
+
+### 3. Modelul activ (`GROQ_MODEL`)
+
+Modelul default în `providers/groq.env.example` este `GROQ_MODEL="openai/gpt-oss-120b"`, recomandat de Groq ca înlocuitor pentru `llama-3.3-70b-versatile` (retras la 16.08.2026 pentru conturile free/developer → `HTTP 404`). Dacă vrei alt model, verifică lista de modele active și [deprecierile](https://console.groq.com/docs/deprecations) înainte de a schimba valoarea în `providers/groq.env`.
+
+### 4. Verificare
+
+Trimite **`!check`** în canalul permis: trebuie să răspundă cu `✅ Conexiune Groq: OK`, latență, modelul activ și `pong`. La **HTTP 429** (limită de rată / cotă gratuită), botul răspunde controlat și prelungește automat cooldown-ul cu timpul din `retry-after`.
+
+---
+
 ## 📄 Licență
 
 Distribuit sub licența **MIT**. Vezi fișierul `LICENSE`.
