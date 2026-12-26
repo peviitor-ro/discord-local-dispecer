@@ -23,7 +23,10 @@ from pathlib import Path
 import discord
 from dotenv import dotenv_values
 
+from commands.check import register as register_check
 from commands.dispatch import dispatch_message
+from commands.help import register as register_help
+from commands.registry import CommandRegistry
 from providers.groq import close_client, generate as groq_generate
 from security.allowlist import is_message_allowed, load_allowlist
 from security.redaction import (
@@ -36,10 +39,33 @@ from security.resource_guards import Cooldown, ResourceLimits
 ROOT_DIR = Path(__file__).resolve().parent
 MAIN_ENV = ROOT_DIR / ".env"
 GROQ_ENV = ROOT_DIR / "providers" / "groq.env"
+ROLE_FILE = ROOT_DIR / "rol_agent.info"
 
 secrets = SecretRegistry.from_env(MAIN_ENV, GROQ_ENV)
 configure_safe_logging(secrets)
 logger = logging.getLogger("discord_bridge")
+
+
+def load_role_text() -> str:
+    """Încarcă rolul agentului din rol_agent.info, fără secrete."""
+    try:
+        return ROLE_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        logger.warning("rol_agent.info gol sau lipsă; se folosește rol implicit.")
+        return ""
+
+
+def build_command_registry(role_text: str, limits: ResourceLimits) -> CommandRegistry:
+    """Construiește registry-ul de comenzi cu !help și !check."""
+    registry = CommandRegistry()
+    register_help(registry, role_text)
+    register_check(
+        registry,
+        cooldown_seconds=limits.cooldown_seconds,
+        max_input_chars=limits.max_input_chars,
+        timeout_seconds=limits.timeout_seconds,
+    )
+    return registry
 
 
 def _handle_fatal(exc: BaseException) -> None:
@@ -59,6 +85,8 @@ async def main() -> None:
     allowlist = load_allowlist(MAIN_ENV)
     limits = ResourceLimits.from_env(MAIN_ENV, GROQ_ENV)
     cooldown = Cooldown(limits.cooldown_seconds)
+    role_text = load_role_text()
+    registry = build_command_registry(role_text, limits)
     intents = discord.Intents.default()
     intents.message_content = True
     client = discord.Client(intents=intents)
@@ -68,16 +96,46 @@ async def main() -> None:
         # ── Guard unic la intrare: tot restul e ignorat silențios ──
         if not is_message_allowed(message, allowlist):
             return
-        result = await dispatch_message(
-            message.content,
-            provider_call=groq_generate,
-            cooldown=cooldown,
-            max_input_chars=limits.max_input_chars,
-            secrets=secrets,
-            logger=logger,
-        )
-        if result.cooldown_extend is not None:
-            cooldown.extend(result.cooldown_extend)
+
+        content = message.content or ""
+
+        # ── Mesaje goale / doar atașamente → mesaj politicos text-only ──
+        if not content.strip():
+            if message.attachments:
+                await message.channel.send(
+                    "⚠️ În v0.0.2 suportul e text-only: atașamentele nu sunt procesate.",
+                    allowed_mentions=discord.AllowedMentions.none(),
+                )
+            return
+
+        # ── Comenzi !help / !check ──
+        if content.startswith("!"):
+            parts = content[1:].split(None, 1)
+            cmd_name = parts[0].lower()
+            cmd = registry.get(cmd_name)
+            if cmd is None:
+                await message.channel.send(
+                    f"⚠️ Comandă necunoscută: `!{cmd_name}`. Folosește `!help`.",
+                    allowed_mentions=discord.AllowedMentions.none(),
+                )
+                return
+            async with message.channel.typing():
+                reply = await cmd.handler(content)
+            await message.channel.send(reply, allowed_mentions=discord.AllowedMentions.none())
+            return
+
+        # ── Mesaj obișnuit → Groq prin dispecer, cu indicator typing ──
+        async with message.channel.typing():
+            result = await dispatch_message(
+                content,
+                provider_call=groq_generate,
+                cooldown=cooldown,
+                max_input_chars=limits.max_input_chars,
+                secrets=secrets,
+                logger=logger,
+            )
+            if result.cooldown_extend is not None:
+                cooldown.extend(result.cooldown_extend)
         allowed_mentions = discord.AllowedMentions.none()
         for reply in result.replies:
             await message.channel.send(reply, allowed_mentions=allowed_mentions)

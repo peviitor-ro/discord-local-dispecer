@@ -435,7 +435,7 @@ touch "$PROJECT_DIR/security/__init__.py"
 
 # Modulele security/ și providers/groq.py sunt sursa de adevăr din repo.
 # install.sh nu le suprascrie; verificăm doar prezența pe instalări incomplete.
-for required in security/env.py security/allowlist.py security/redaction.py security/resource_guards.py providers/groq.py commands/dispatch.py; do
+for required in security/env.py security/allowlist.py security/redaction.py security/resource_guards.py providers/groq.py commands/dispatch.py commands/__init__.py commands/registry.py commands/help.py commands/check.py; do
     if [ ! -f "$PROJECT_DIR/$required" ]; then
         echo "⚠️  Lipsă: $required (repo incomplet). Re-clonează repository-ul sau restaurează fișierul."
     fi
