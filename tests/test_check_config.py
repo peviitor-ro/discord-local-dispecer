@@ -7,6 +7,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from providers.groq import DEFAULT_MODEL
+
 ROOT_DIR = Path(__file__).resolve().parent.parent
 CHECK_CONFIG = ROOT_DIR / "tests" / "check_config.py"
 INSTALL_SH = ROOT_DIR / "install.sh"
@@ -95,6 +97,8 @@ class CheckConfigTests(unittest.TestCase):
         self.assertIn("TIMEOUT_SECONDS=25", groq_example)
         self.assertIn("DISCORD_TOKEN=\"\"", main_example)
         self.assertIn("GROQ_API_KEY=\"\"", groq_example)
+        self.assertIn(f"GROQ_MODEL=\"{DEFAULT_MODEL}\"", groq_example)
+        self.assertIn(f"GROQ_MODEL=\"{DEFAULT_MODEL}\"", installer)
         # Sursa de adevăr e în repo; installer-ul nu le suprascrie dacă există.
         self.assertIn('if [ ! -f "$PROJECT_DIR/.env.example" ]; then', installer)
         self.assertIn('if [ ! -f "$PROJECT_DIR/providers/groq.env.example" ]; then', installer)

@@ -54,7 +54,7 @@ GROQ_ENV = Path(__file__).resolve().parent / "groq.env"
 ROLE_FILE = ROOT_DIR / "rol_agent.info"
 
 API_URL = "https://api.groq.com/openai/v1/chat/completions"
-DEFAULT_MODEL = "llama-3.3-70b-versatile"
+DEFAULT_MODEL = "openai/gpt-oss-120b"
 DEFAULT_SYSTEM_PROMPT = "Ești un asistent tehnic care răspunde scurt, clar, în limba română."
 PROVIDER_NOT_CONFIGURED_MESSAGE = "⚠️ Providerul Groq nu este configurat (lipsește cheia API)."
 

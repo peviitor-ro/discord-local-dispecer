@@ -55,7 +55,7 @@ După rularea installer-ului:
    **Fișier:** `providers/groq.env`
    ```env
    GROQ_API_KEY=
-   GROQ_MODEL="llama-3.3-70b-versatile"
+   GROQ_MODEL="openai/gpt-oss-120b"
    MAX_INPUT_CHARS=8000
    MAX_OUTPUT_TOKENS=4096
    TIMEOUT_SECONDS=25
