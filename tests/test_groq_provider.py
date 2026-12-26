@@ -254,13 +254,17 @@ class GroqProviderTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_cli_without_key_returns_controlled_error(self) -> None:
         from contextlib import redirect_stderr
+        from unittest.mock import patch
 
         stderr = io.StringIO()
         argv = ["providers/groq.py", "întrebare simplă"]
         old_argv = sys.argv
         try:
             sys.argv = argv
-            with redirect_stderr(stderr):
+            with (
+                patch.object(groq_module.GroqConfig, "from_env", return_value=GroqConfig(api_key="")),
+                redirect_stderr(stderr),
+            ):
                 code = await groq_module._cli()
         finally:
             sys.argv = old_argv
