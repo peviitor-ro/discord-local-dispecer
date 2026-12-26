@@ -68,6 +68,8 @@ După rularea installer-ului:
 
 > Notă: până completezi configurarea, `tests/check_config.py` va raporta cheile lipsă (comportament normal).
 
+În terminal real, installerul întreabă și **rolul agentului** (system promptul salvat în `rol_agent.info`, folosit de răspunsuri și de `!help`): ENTER lasă promptul implicit, iar un text custom îl înlocuiește. Pentru a schimba rolul mai târziu fără a pierde cheile existente, rulează `./install.sh --renew` (ENTER la fiecare pas păstrează valoarea curentă, inclusiv rolul).
+
 ### 🛡️ Gărzi de resurse (anti-spam & stabilitate)
 
 | Variabilă | Fișier | Default | Rol |

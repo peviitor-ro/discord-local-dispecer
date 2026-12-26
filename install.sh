@@ -80,7 +80,7 @@ for arg in "$@"; do
         --help|-h)
             echo "Utilizare: ./install.sh [--non-interactive | --renew | --version <v0.0.1|v0.0.2|latest> [--yes]]"
             echo "  (implicit)         completează doar cheile goale, păstrează restul"
-            echo "  --renew            reîntreabă toate valorile; ENTER = păstrează cea veche"
+            echo "  --renew            reîntreabă toate valorile (inclusiv rolul agentului); ENTER = păstrează cea veche"
             echo "                     (alias: --reconfigure; necesită terminal real / TTY)"
             echo "  --non-interactive  nu cere secrete, generează doar structura și șabloanele"
             echo "  --version          schimbă versiunea bootstrap-ului (clean slate, distructiv)"
@@ -402,9 +402,22 @@ INNER
 fi
 
 # 5. Generare fișiere locale .env (fără a suprascrie dacă există deja)
+FRESH_INSTALL=0
+[ -f "$MAIN_ENV_FILE" ] || FRESH_INSTALL=1
 [ -f "$MAIN_ENV_FILE" ] || cp "$PROJECT_DIR/.env.example" "$MAIN_ENV_FILE"
 [ -f "$GROQ_ENV_FILE" ] || cp "$PROJECT_DIR/providers/groq.env.example" "$GROQ_ENV_FILE"
 chmod 600 "$MAIN_ENV_FILE" "$GROQ_ENV_FILE"
+
+# 5a. Generare rol_agent.info (dacă lipsește sau e gol); nu suprascrie o instalare existentă
+ROLE_PROMPT_NEEDED=0
+if [ ! -s "$PROJECT_DIR/rol_agent.info" ]; then
+    ROLE_PROMPT_NEEDED=1
+cat << 'INNER' > "$PROJECT_DIR/rol_agent.info"
+Ești un asistent tehnic senior și dispecer de dezvoltare care rulează pe un Raspberry Pi.
+Răspunde scurt, clar, la obiect și în limba română.
+INNER
+    chmod 600 "$PROJECT_DIR/rol_agent.info"
+fi
 
 # 5b. Configurare ghidată (doar în TTY real; niciodată prin agent/LLM/CI)
 if [ "$INTERACTIVE" -eq 1 ]; then
@@ -431,16 +444,30 @@ if [ "$INTERACTIVE" -eq 1 ]; then
 
     prompt_value "COOLDOWN_SECONDS" "$MAIN_ENV_FILE" "2" \
         "5) COOLDOWN_SECONDS — interval minim între mesaje (anti-spam), implicit 2 secunde." "1"
+
+    # Rolul agentului: la instalare sau --renew; ENTER păstrează defaultul / rolul curent.
+    if [ "$FORCE_RENEW" -eq 1 ] || [ "$FRESH_INSTALL" -eq 1 ] || [ "$ROLE_PROMPT_NEEDED" -eq 1 ]; then
+        printf '\n%s\n' "6) Rolul agentului (rol_agent.info) — system prompt folosit la fiecare răspuns și afișat de !help."
+        if [ "$FORCE_RENEW" -eq 1 ] && [ "$ROLE_PROMPT_NEEDED" -eq 0 ]; then
+            printf '➡️  Rol nou (ENTER = păstrez rolul actual, neafișat): '
+        else
+            printf '➡️  Rol [implicit: asistent tehnic senior, română]: '
+        fi
+        if ! read -r role_value; then role_value=""; fi
+        if [ -n "$(printf '%s' "$role_value" | tr -d '[:space:]')" ]; then
+            umask 077
+            printf '%s\n' "$role_value" > "$PROJECT_DIR/rol_agent.info"
+            chmod 600 "$PROJECT_DIR/rol_agent.info"
+            echo "   ✅ Rolul a fost salvat în rol_agent.info (mod 600, neafișat)."
+        else
+            echo "   ⏭️  Rolul rămâne la valoarea implicită / actuală (neschimbat)."
+        fi
+        unset role_value
+    else
+        echo "   ✅ rol_agent.info existent (păstrat, neafișat)."
+    fi
 else
     echo "ℹ️  Mod non-interactiv (fără TTY): nu am citit niciun secret."
-fi
-
-# 6. Generare rol_agent.info (dacă nu există)
-if [ ! -f "$PROJECT_DIR/rol_agent.info" ]; then
-cat << 'INNER' > "$PROJECT_DIR/rol_agent.info"
-Ești un asistent tehnic senior și dispecer de dezvoltare care rulează pe un Raspberry Pi.
-Răspunde scurt, clar, la obiect și în limba română.
-INNER
 fi
 
 # 7. Generare fișiere de inițializare pachete Python

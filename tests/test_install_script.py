@@ -8,6 +8,7 @@ from pathlib import Path
 ROOT_DIR = Path(__file__).resolve().parent.parent
 INSTALL_SH = ROOT_DIR / "install.sh"
 GITIGNORE = ROOT_DIR / ".gitignore"
+ROLE_FILE = ROOT_DIR / "rol_agent.info"
 
 
 class InstallScriptTests(unittest.TestCase):
@@ -69,6 +70,20 @@ class InstallScriptTests(unittest.TestCase):
         # #50: liniile de log ale testelor nu trebuie să pară erori de instalare,
         # dar redactarea secretelor și codul de ieșire al unittest rămân active.
         self.assertIn("unittest discover -s tests -p 'test_*.py') 2>&1 \\\n        | redact_stream \\\n        | awk '!/(DEBUG|INFO|WARNING|ERROR|CRITICAL):[A-Za-z0-9_.]+:/'", content)
+
+    def test_role_default_and_guided_prompt_are_in_sync(self) -> None:
+        installer = INSTALL_SH.read_text(encoding="utf-8")
+        # #62: defaultul din installer și rol_agent.info din repo rămân identice;
+        # promptul interactiv e condiționat de instalare nouă / --renew (idempotență).
+        start = "cat << 'INNER' > \"$PROJECT_DIR/rol_agent.info\"\n"
+        embedded = installer.split(start, 1)[1].split("\nINNER", 1)[0]
+        self.assertEqual(ROLE_FILE.read_text(encoding="utf-8").strip(), embedded.strip())
+        self.assertIn(
+            'if [ "$FORCE_RENEW" -eq 1 ] || [ "$FRESH_INSTALL" -eq 1 ] '
+            '|| [ "$ROLE_PROMPT_NEEDED" -eq 1 ]; then',
+            installer,
+        )
+        self.assertIn('printf \'%s\\n\' "$role_value" > "$PROJECT_DIR/rol_agent.info"', installer)
 
 
 if __name__ == "__main__":
