@@ -49,6 +49,7 @@ API_URL = "https://api.groq.com/openai/v1/chat/completions"
 DEFAULT_MODEL = "llama-3.3-70b-versatile"
 DEFAULT_MAX_OUTPUT_TOKENS = 4096
 DEFAULT_SYSTEM_PROMPT = "Ești un asistent tehnic care răspunde scurt, clar, în limba română."
+PROVIDER_NOT_CONFIGURED_MESSAGE = "⚠️ Providerul Groq nu este configurat (lipsește cheia API)."
 
 logger = logging.getLogger("discord_bridge.providers.groq")
 
@@ -151,7 +152,7 @@ class GroqProvider:
             return ProviderResponse(
                 ok=False,
                 text="",
-                error="⚠️ Providerul Groq nu este configurat (lipsește cheia API).",
+                error=PROVIDER_NOT_CONFIGURED_MESSAGE,
             )
 
         content, _ = truncate_input(prompt, self.config.max_input_chars)
@@ -228,7 +229,7 @@ async def close_client() -> None:
 
 async def _cli() -> int:
     configure_safe_logging(SecretRegistry.from_env(MAIN_ENV, GROQ_ENV))
-    prompt = " ".join(sys.argv[1:]) or sys.stdin.read().strip()
+    prompt = " ".join(sys.argv[1:]) or ("" if sys.stdin.isatty() else sys.stdin.read().strip())
     if not prompt:
         print("⚠️ Trimite un prompt ca argument sau pe stdin.", file=sys.stderr)
         return 2

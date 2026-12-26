@@ -21,7 +21,14 @@ class InstallScriptTests(unittest.TestCase):
 
     def test_install_script_checks_required_security_files(self) -> None:
         content = INSTALL_SH.read_text(encoding="utf-8")
-        for required in ("security/env.py", "security/allowlist.py", "security/redaction.py"):
+        for required in (
+            "security/env.py",
+            "security/allowlist.py",
+            "security/redaction.py",
+            "security/resource_guards.py",
+            "providers/groq.py",
+            "commands/dispatch.py",
+        ):
             self.assertIn(required, content)
         self.assertIn("mkdir -p \"$PROJECT_DIR/security\"", content)
         self.assertIn("touch \"$PROJECT_DIR/security/__init__.py\"", content)
