@@ -15,6 +15,7 @@ from security.resource_guards import (
     RATE_LIMIT_MESSAGE,
     TIMEOUT_MESSAGE,
     TRUNCATION_NOTICE,
+    MAX_BACKOFF_SECONDS,
     Cooldown,
     ResourceLimits,
     extract_retry_after,
@@ -47,6 +48,70 @@ class ResourceGuardsTests(unittest.TestCase):
         cooldown.extend(999.0)  # retry-after excesiv, limitat la MAX_BACKOFF_SECONDS
         now += 3.0
         self.assertFalse(cooldown.allow())
+
+    def test_cooldown_extend_starts_from_now_immediately(self) -> None:
+        now = 10.0
+        cooldown = Cooldown(2.0, clock=lambda: now)
+        self.assertTrue(cooldown.allow())
+        cooldown.extend(5.0)
+        self.assertEqual(cooldown._last_allowed, 15.0)
+        now += 4.9
+        self.assertFalse(cooldown.allow())
+        now = 17.0  # 15s + cooldown de bază de 2s
+        self.assertTrue(cooldown.allow())
+
+    def test_cooldown_extend_after_slow_429_blocks_from_response_time(self) -> None:
+        """Regresiune #36: retry-after primit după > retry_after trebuie să blocheze de la acum."""
+        now = 10.0
+        cooldown = Cooldown(0.0, clock=lambda: now)
+        self.assertTrue(cooldown.allow())
+        # Cererea a durat 20s (ex. timeout/429 tratat lent), deci cooldown-ul de bază expirase.
+        now += 20.0
+        cooldown.extend(5.0)
+        # La t=30 trebuie blocat încă 5s, nu ignorat (vechiul calcul dădea _last_allowed=15).
+        self.assertEqual(cooldown._last_allowed, 35.0)
+        self.assertFalse(cooldown.allow())
+        now += 4.9
+        self.assertFalse(cooldown.allow())
+        now = 35.0
+        self.assertTrue(cooldown.allow())
+
+    def test_cooldown_extend_clamps_to_max_backoff_from_now(self) -> None:
+        now = 10.0
+        cooldown = Cooldown(0.0, clock=lambda: now)
+        cooldown.extend(999.0)
+        self.assertEqual(cooldown._last_allowed, now + MAX_BACKOFF_SECONDS)
+        now += MAX_BACKOFF_SECONDS - 0.1
+        self.assertFalse(cooldown.allow())
+        now += 1.0
+        self.assertTrue(cooldown.allow())
+
+    def test_cooldown_extend_non_positive_is_noop(self) -> None:
+        now = 10.0
+        cooldown = Cooldown(2.0, clock=lambda: now)
+        cooldown.extend(0.0)
+        cooldown.extend(-5.0)
+        self.assertIsNone(cooldown._last_allowed)
+        self.assertTrue(cooldown.allow())
+        now += 2.0
+        cooldown.extend(-1.0)
+        cooldown.extend(0.0)
+        self.assertEqual(cooldown._last_allowed, 10.0)
+        now += 0.1
+        self.assertTrue(cooldown.allow())
+
+    def test_cooldown_extend_uses_injected_clock_and_accumulates(self) -> None:
+        now = 10.0
+        cooldown = Cooldown(0.0, clock=lambda: now)
+        cooldown.extend(5.0)
+        self.assertEqual(cooldown._last_allowed, 15.0)
+        now += 0.2
+        cooldown.extend(4.0)  # extensie secundară nu scurtează backoff-ul deja activ
+        self.assertEqual(cooldown._last_allowed, 19.0)
+        now = 18.9
+        self.assertFalse(cooldown.allow())
+        now = 19.0
+        self.assertTrue(cooldown.allow())
 
     def test_truncate_input(self) -> None:
         self.assertEqual(truncate_input("salut", 10), ("salut", False))
