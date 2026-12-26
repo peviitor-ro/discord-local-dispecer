@@ -56,6 +56,14 @@ class InstallScriptTests(unittest.TestCase):
         # uv poate regenera local uv.lock; e ignorat, nu urmărit de Git.
         self.assertIn("uv.lock", GITIGNORE.read_text(encoding="utf-8"))
 
+    def test_version_switch_applies_full_tag_and_runs_installer(self) -> None:
+        content = INSTALL_SH.read_text(encoding="utf-8")
+        self.assertIn('git -C "$PROJECT_DIR" archive "$target"', content)
+        self.assertIn('cp -a "$tree/." "$PROJECT_DIR/"', content)
+        self.assertIn('exec bash "$PROJECT_DIR/install.sh"', content)
+        # Installerul e rulat pentru toate țintele, nu doar pentru latest (#43).
+        self.assertNotIn('if [ "$target" = "latest" ]; then\n        echo "🔄 Rulare automată', content)
+
 
 if __name__ == "__main__":
     unittest.main()

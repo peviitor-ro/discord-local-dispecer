@@ -253,11 +253,13 @@ assert_secrets_untracked
 
 # ── Selector de versiune (clean slate, distructiv) ─────────────────────────────
 switch_version() {
-    local target="$1" src_base="https://raw.githubusercontent.com/peviitor-ro/discord-local-dispecer"
-    local ref="" tag_files="install.sh README.md LICENSE" f="" tmpdir="" ok=0
+    local target="$1" raw_base="https://raw.githubusercontent.com/peviitor-ro/discord-local-dispecer"
+    local src_base="https://codeload.github.com/peviitor-ro/discord-local-dispecer/tar.gz/refs/tags"
+    local ref="" tag_files="install.sh README.md LICENSE" f="" tmpdir="" tree="" local_tag=0
 
-    # Resolvează versiunea: tag local → git show; altfel raw.githubusercontent
+    # Resolvează versiunea: tag local → git archive; altfel GitHub; latest → main (bootstrap)
     if git -C "$PROJECT_DIR" rev-parse --verify --quiet "refs/tags/$target" >/dev/null 2>&1; then
+        local_tag=1
         ref="$target"
     elif [ "$target" = "latest" ]; then
         ref="main"
@@ -269,7 +271,7 @@ switch_version() {
     if [ "$VERSION_YES" -eq 0 ] && [ "$INTERACTIVE" -eq 1 ]; then
         echo ""
         echo "⚠️  Se șterg TOATE fișierele locale, inclusiv .env și providers/groq.env."
-        echo "    Sursa: $ref ($src_base/$ref/...). Nu se păstrează nimic din configurarea veche."
+        echo "    Sursa: $ref ($raw_base/$ref/...). Nu se păstrează nimic din configurarea veche."
         printf '🔐 Sigur? [y/N]: '
         if ! read -r confirm; then confirm=""; fi
         case "$confirm" in
@@ -279,38 +281,52 @@ switch_version() {
     fi
 
     tmpdir="$(mktemp -d)"
+    tree="$tmpdir/tree"
+    mkdir -p "$tree"
+    if [ "$target" = "latest" ]; then
+        # latest: doar bootstrap-ul de pe main; installerul lui generează restul (neschimbat)
+        for f in $tag_files; do
+            curl -LsSf "$raw_base/$ref/$f" 2>&1 | redact_stream > "$tree/$f" || true
+        done
+    elif [ "$local_tag" -eq 1 ]; then
+        # tag local: arborele complet, offline (install.sh-ul tag-ului are nevoie de codul sursă)
+        git -C "$PROJECT_DIR" archive "$target" | tar -x -C "$tree" || {
+            echo "❌ Nu pot extrage tag-ul $target." >&2
+            rm -rf "$tmpdir"
+            return 1
+        }
+    else
+        curl -LsSf "$src_base/$target" -o "$tmpdir/src.tar.gz" || {
+            echo "❌ Nu pot descărca tag-ul $target." >&2
+            rm -rf "$tmpdir"
+            return 1
+        }
+        tar -xzf "$tmpdir/src.tar.gz" -C "$tree" --strip-components=1 || {
+            echo "❌ Nu pot extrage arhiva tag-ului $target." >&2
+            rm -rf "$tmpdir"
+            return 1
+        }
+    fi
+
+    # Verifică sursa înainte de clean slate
     for f in $tag_files; do
-        if [ "$ref" = "main" ] || git -C "$PROJECT_DIR" rev-parse --verify --quiet "refs/tags/$target" >/dev/null 2>&1; then
-            if git -C "$PROJECT_DIR" rev-parse --verify --quiet "refs/tags/$target" >/dev/null 2>&1; then
-                git -C "$PROJECT_DIR" show "$ref:$f" > "$tmpdir/$f" 2>/dev/null || ok=1
-            else
-                curl -LsSf "$src_base/$ref/$f" 2>&1 | redact_stream > "$tmpdir/$f" || ok=1
-            fi
-        fi
-        if [ ! -s "$tmpdir/$f" ]; then
+        if [ ! -s "$tree/$f" ]; then
             echo "❌ Fișierul $f este gol sau lipsă din sursa $ref." >&2
             rm -rf "$tmpdir"
             return 1
         fi
     done
-    unset ok
 
     # Clean slate: șterge tot local, mai puțin .git
     find "$PROJECT_DIR" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} + 2>/dev/null || true
 
-    # Scrie cele 3 fișiere exact din versiunea cerută
-    for f in $tag_files; do
-        cp "$tmpdir/$f" "$PROJECT_DIR/$f"
-    done
+    # Aplică sursa și rulează installerul versiunii cerute (simetric cu latest)
+    cp -a "$tree/." "$PROJECT_DIR/"
     rm -rf "$tmpdir"
 
-    echo "✅ Versiunea $ref aplicată (install.sh, README.md, LICENSE)."
-
-    # Pentru latest rulează automat installerul nou
-    if [ "$target" = "latest" ]; then
-        echo "🔄 Rulare automată a installerului nou..."
-        exec bash "$PROJECT_DIR/install.sh"
-    fi
+    echo "✅ Versiunea $ref aplicată."
+    echo "🔄 Rulare automată a installerului acestei versiuni..."
+    exec bash "$PROJECT_DIR/install.sh"
 }
 
 if [ "$VERSION_SWITCH" -eq 1 ]; then
