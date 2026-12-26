@@ -9,6 +9,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 INSTALL_SH = ROOT_DIR / "install.sh"
 GITIGNORE = ROOT_DIR / ".gitignore"
 ROLE_FILE = ROOT_DIR / "rol_agent.info"
+CI_WORKFLOW = ROOT_DIR / ".github" / "workflows" / "ci.yml"
 
 
 class InstallScriptTests(unittest.TestCase):
@@ -84,6 +85,12 @@ class InstallScriptTests(unittest.TestCase):
             installer,
         )
         self.assertIn('printf \'%s\\n\' "$role_value" > "$PROJECT_DIR/rol_agent.info"', installer)
+
+    def test_ci_workflow_covers_tests_syntax_and_smoke(self) -> None:
+        content = CI_WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("uv run python -m unittest discover -s tests -p 'test_*.py'", content)
+        self.assertIn("bash -n install.sh", content)
+        self.assertIn("./install.sh --non-interactive", content)
 
 
 if __name__ == "__main__":

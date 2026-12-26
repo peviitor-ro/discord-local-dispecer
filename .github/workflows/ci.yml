@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Sintaxă install.sh
+        run: bash -n install.sh
+
+      - name: Teste unitare
+        run: uv run python -m unittest discover -s tests -p 'test_*.py'
+
+      - name: Smoke-test installer (fără secrete, în copie temporară)
+        run: |
+          set -Eeuo pipefail
+          tmp="$(mktemp -d)"
+          mkdir -p "$tmp/discord-bridge"
+          # Doar fișierele versionate: niciun secret local / .venv în copia de smoke.
+          git archive HEAD | tar -xf - -C "$tmp/discord-bridge"
+          cp -a .git "$tmp/discord-bridge/"
+          (cd "$tmp/discord-bridge" && ./install.sh --non-interactive)
+          for f in .env .env.example providers/groq.env providers/groq.env.example \
+                   rol_agent.info tests/check_config.py deploy/discord-bridge.service; do
+            test -f "$tmp/discord-bridge/$f"
+          done
+          # Fără secrete e așteptată configurație incompletă, nu o eroare a scriptului.
+          (cd "$tmp/discord-bridge" && uv run tests/check_config.py) || true
+          (cd "$tmp/discord-bridge" && uv run python -m unittest discover -s tests -p 'test_*.py')
