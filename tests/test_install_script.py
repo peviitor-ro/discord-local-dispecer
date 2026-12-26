@@ -64,6 +64,12 @@ class InstallScriptTests(unittest.TestCase):
         # Installerul e rulat pentru toate țintele, nu doar pentru latest (#43).
         self.assertNotIn('if [ "$target" = "latest" ]; then\n        echo "🔄 Rulare automată', content)
 
+    def test_unittest_output_hides_expected_logger_noise(self) -> None:
+        content = INSTALL_SH.read_text(encoding="utf-8")
+        # #50: liniile de log ale testelor nu trebuie să pară erori de instalare,
+        # dar redactarea secretelor și codul de ieșire al unittest rămân active.
+        self.assertIn("unittest discover -s tests -p 'test_*.py') 2>&1 \\\n        | redact_stream \\\n        | awk '!/(DEBUG|INFO|WARNING|ERROR|CRITICAL):[A-Za-z0-9_.]+:/'", content)
+
 
 if __name__ == "__main__":
     unittest.main()
