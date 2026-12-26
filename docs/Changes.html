@@ -29,6 +29,60 @@
   </header>
 
   <main>
+    <section id="v0.0.3">
+      <h2>v0.0.3 — Stabilizare installer, documentație &amp; fixuri din review</h2>
+      <p class="note"><strong>Status:</strong> codul este pe <code>main</code>, în pregătire pentru tag-ul și Release-ul
+        GitHub <code>v0.0.3</code>. Secțiunea <a href="#v0.0.2">v0.0.2</a> rămâne snapshot-ul istoric al acelei versiuni.</p>
+
+      <h3>Issues Fixed</h3>
+      <table>
+        <thead><tr><th>Issue</th><th>Rezolvare</th></tr></thead>
+        <tbody>
+          <tr><td><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/35">#35</a></td><td>Trimiterea răspunsurilor pe Discord centralizată în <code>AgentHandler._send_replies</code>, rezistentă la erori de chunk și cu paginare pentru răspunsurile de comenzi (<a href="https://github.com/peviitor-ro/discord-local-dispecer/pull/65">PR #65</a>)</td></tr>
+          <tr><td><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/36">#36</a></td><td><code>Cooldown.extend()</code> prelungește de la momentul curent, nu de la ultima aprobare (<a href="https://github.com/peviitor-ro/discord-local-dispecer/pull/64">PR #64</a>)</td></tr>
+          <tr><td><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/43">#43</a></td><td><code>install.sh --version</code> pe taguri aplică arborele complet al tag-ului și rulează automat installerul acelei versiuni, fără a lăsa proiectul incomplet; <code>latest</code> și instalarea obișnuită rămân neschimbate (<a href="https://github.com/peviitor-ro/discord-local-dispecer/pull/68">PR #68</a>)</td></tr>
+          <tr><td><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/56">#56</a></td><td>Secțiune README despre obținerea <code>GROQ_API_KEY</code> din GroqConsole și configurarea GroqCloud (<a href="https://github.com/peviitor-ro/discord-local-dispecer/pull/57">PR #57</a>)</td></tr>
+          <tr><td><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/58">#58</a></td><td>Documentație pentru folderele <code>commands/</code> și <code>providers/</code> (<a href="https://github.com/peviitor-ro/discord-local-dispecer/pull/59">PR #59</a>)</td></tr>
+          <tr><td><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/60">#60</a></td><td><code>uv.lock</code> eliminat din repo și ignorat în <code>.gitignore</code> / <code>install.sh</code>, cu test anti-drift (<a href="https://github.com/peviitor-ro/discord-local-dispecer/pull/61">PR #61</a>)</td></tr>
+        </tbody>
+      </table>
+      <p>Închis ca <em>not planned</em> (won't fix):
+        <a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/40">#40</a> — <code>SecretRegistry</code> acoperă deja toate secretele existente (<code>DISCORD_TOKEN</code>, <code>GROQ_API_KEY</code>) plus regex-uri generice; încărcarea tuturor valorilor din <code>.env</code> ar produce false pozitive (ex. <code>COOLDOWN_SECONDS=2</code> ar redacta fiecare cifră <code>2</code>). Analiza completă e în commentul issue-ului.</p>
+      <p>Mutat la <code>v0.0.4</code>: <a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/37">#37</a> —
+        <code>!check</code> nu mai e o urgență după paginarea centralizată din #35 (actualizare și în tabelul de mai jos).</p>
+
+      <h3>Alte modificări</h3>
+      <ul>
+        <li><strong>README</strong> — secțiune nouă <em>🔄 Schimbarea versiunii (<code>--version</code>)</em>: sintaxă, avertisment clean slate (se pierd <code>.env</code> / <code>providers/groq.env</code>), ce obții pentru <code>v0.0.1</code> / <code>v0.0.2</code> / <code>latest</code> și oprirea serviciului <code>discord-bridge</code> înainte de trecerea la v0.0.1 (<a href="https://github.com/peviitor-ro/discord-local-dispecer/pull/69">PR #69</a>).</li>
+        <li><strong><code>AGENTS.md</code></strong> — principiul <em>Keep it Simple!</em>: se implementează doar ce e absolut necesar, cât mai puține fișiere și cod, lucru doar pe branch-uri dedicate (<a href="https://github.com/peviitor-ro/discord-local-dispecer/pull/67">PR #67</a>).</li>
+      </ul>
+
+      <h3>Known Issues</h3>
+      <p class="known"><strong>Rămân deschise</strong> la publicarea <code>v0.0.3</code> (nu blochează release-ul; vor fi tratate ulterior,
+        conform principiului <em>Keep it Simple</em>):</p>
+      <table>
+        <thead><tr><th>Issue</th><th>Summary</th><th>Milestone</th></tr></thead>
+        <tbody>
+          <tr><td><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/37">#37</a></td><td><code>!check</code> nu folosește <code>dispatch_message</code> și dupliquează gărzile</td><td><code>v0.0.4</code></td></tr>
+          <tr><td><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/39">#39</a></td><td>README încă descrie v0.0.1 / stub în secțiunile vechi, nu comportamentul real</td><td><code>v0.0.3</code></td></tr>
+          <tr><td><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/42">#42</a></td><td>Lipsă CI pentru teste, <code>bash -n install.sh</code> și smoke-test al installerului</td><td><code>v0.0.3</code></td></tr>
+          <tr><td><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/50">#50</a></td><td><code>install.sh</code> afișează <code>ERROR</code>/<code>WARNING</code> înșelătoare la re-rularea pe o instalare configurată</td><td><code>v0.0.3</code></td></tr>
+          <tr><td><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/55">#55</a></td><td>Nu există <code>docs/index.html</code> pentru navigarea documentației</td><td><code>v0.0.3</code></td></tr>
+          <tr><td><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/62">#62</a></td><td>Configurare ghidată a rolului agentului (<code>rol_agent.info</code>) în <code>install.sh</code></td><td><code>v0.0.3</code></td></tr>
+          <tr><td><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/63">#63</a></td><td>Introducerea OpenRouter ca nou provider</td><td><code>v0.0.3</code></td></tr>
+          <tr><td><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/66">#66</a></td><td>LLM-urile accessibile gratuit în GroqCloud</td><td><code>v0.0.3</code></td></tr>
+        </tbody>
+      </table>
+
+      <h3>Verificări</h3>
+      <ul>
+        <li><code>uv run python -m unittest discover -s tests -p 'test_*.py'</code> → 93 teste PASS</li>
+        <li><code>bash -n install.sh</code> → OK; smoke <code>./install.sh --non-interactive</code> în copie temporară → OK</li>
+        <li>Smoke offline fără secrete în clone curate: <code>--version=v0.0.2 --yes</code> (structură completă, 84 teste PASS) și <code>--version=v0.0.1 --yes</code> (bootstrap v0.0.1 complet, stub <code>discord-agent.py</code>)</li>
+        <li>Validare manuală pe Raspberry Pi: <code>check_config</code>, <code>!help</code>, <code>!check</code> (Groq OK, <code>openai/gpt-oss-120b</code>) și răspuns real GroqCloud; serviciu <code>enabled</code> / <code>active</code></li>
+      </ul>
+    </section>
+
     <section id="v0.0.2">
       <h2>v0.0.2 — Core MVP &amp; Security-First (Groq-only)</h2>
       <p class="note"><strong>Status:</strong> codul este pe <code>main</code>. Tag-ul și Release-ul GitHub <code>v0.0.2</code>
@@ -83,6 +137,8 @@
       <p class="known"><strong>Următorul release: v0.0.3.</strong> Issue-urile de mai jos rămân <strong>deschise</strong>,
         nu sunt incluse în <code>v0.0.2</code> și sunt etichetate cu milestone-ul <code>v0.0.3</code> pentru a fi tratate cu
         prioritate în următorul release (<strong>next release</strong>), care va conține aceste fixuri.</p>
+      <p><em>Notă istorică:</em> acesta e snapshot-ul de la publicarea v0.0.2; starea actualizată (inclusiv #37 mutat la <code>v0.0.4</code>)
+        se află în secțiunea <a href="#v0.0.3">v0.0.3</a> de mai sus.</p>
       <table>
         <thead><tr><th>Issue</th><th>Summary</th><th>Milestone</th></tr></thead>
         <tbody>
