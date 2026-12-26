@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="ro">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Discord Bridge — Test Results v0.0.2</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; line-height: 1.6; max-width: 920px; margin: 2rem auto; padding: 0 1.25rem; }
+    h1, h2, h3 { line-height: 1.25; }
+    h2 { margin-top: 2.5rem; border-bottom: 1px solid #8886; padding-bottom: .3rem; }
+    code, pre { background: #8882; padding: .1rem .35rem; border-radius: 4px; }
+    pre { padding: .75rem 1rem; overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
+    th, td { border: 1px solid #8886; padding: .5rem .7rem; text-align: left; vertical-align: top; }
+    th { background: #8882; }
+    .note, .pass, .info { border-left: 4px solid #d97706; padding: .6rem 1rem; background: #d9770618; }
+    .pass { border-left-color: #16a34a; background: #16a34a18; }
+    .info { border-left-color: #2563eb; background: #2563eb18; }
+    a { text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    footer { margin-top: 3rem; font-size: .9rem; opacity: .8; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🧪 Discord Bridge — Test Results</h1>
+    <p>Rezultatele verificărilor efectuate pentru tag-ul <strong><code>v0.0.2</code></strong> înainte de publicarea
+      <a href="https://github.com/peviitor-ro/discord-local-dispecer/releases/tag/v0.0.2">GitHub Release v0.0.2</a>.
+      Pentru funcționalități și issue-uri, vezi <a href="Changes.html">Changes.html</a>.</p>
+  </header>
+
+  <main>
+    <section id="tag">
+      <h2>Versiune testată</h2>
+      <table>
+        <tbody>
+          <tr><th>Tag</th><td><code>v0.0.2</code></td></tr>
+          <tr><th>Commit</th><td><code>16741bda02af1c32a9f30e0fb0537992e98b0d21</code></td></tr>
+          <tr><th>Data testului</th><td>26 decembrie 2026</td></tr>
+          <tr><th>Scope</th><td>Instalare interactivă cu chei reale, serviciu <code>systemd</code>, Discord + GroqCloud</td></tr>
+          <tr><th>Rezultat</th><td><strong>✅ Toate verificările au trecut</strong> — release-ul v0.0.2 a fost publicat; issue <a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/28">#28</a> închis.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="masina">
+      <h2>Mașina de test (fără <code>sudo</code>)</h2>
+      <p class="info">Datele au fost colectate direct pe dispozitivul unde s-a făcut instalarea, folosind doar comenzi de utilizator
+        (<code>uname</code>, <code>/etc/os-release</code>, <code>/proc/device-tree/model</code>, <code>lscpu</code>,
+        <code>free</code>, <code>df</code>, <code>python3 --version</code>, <code>uv --version</code>, <code>systemctl status/is-active</code>).
+        Nu au fost citite sau afișate tokenuri, chei API sau alte date sensibile.</p>
+      <table>
+        <tbody>
+          <tr><th>Hardware</th><td>Raspberry Pi 4 Model B Rev 1.4</td></tr>
+          <tr><th>CPU</th><td>ARM Cortex-A72, 4 nuclee, <code>aarch64</code></td></tr>
+          <tr><th>Memorie</th><td>7.6 GiB total</td></tr>
+          <tr><th>Stocare</th><td>58 GB (<code>/dev/mmcblk0p2</code>, card SD), 52% folosit</td></tr>
+          <tr><th>SO</th><td>Debian GNU/Linux 13 (trixie)</td></tr>
+          <tr><th>Kernel</th><td><code>6.18.65+rpt-rpi-v8</code></td></tr>
+          <tr><th>Python</th><td>3.13.5</td></tr>
+          <tr><th>uv</th><td>0.14.0 (<code>aarch64-unknown-linux-gnu</code>)</td></tr>
+          <tr><th>Serviciu</th><td><code>discord-bridge.service</code> — <code>enabled</code>, <code>active (running)</code></td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="teste">
+      <h2>Teste rulate și rezultate</h2>
+      <table>
+        <thead><tr><th>Verificare</th><th>Comandă / Pași</th><th>Rezultat</th></tr></thead>
+        <tbody>
+          <tr>
+            <td>Instalare interactivă</td>
+            <td><code>./install.sh</code> în TTY real, cu <code>DISCORD_TOKEN</code>, <code>DISCORD_CHANNEL_ID</code>, <code>DISCORD_USER_ID</code>, <code>GROQ_API_KEY</code> completate (mod <code>600</code>, neafișate)</td>
+            <td>✅ <code>check_config</code> OK; instalare și pornire automată <code>systemd</code> (<code>sudo systemctl enable --now discord-bridge</code>)</td>
+          </tr>
+          <tr>
+            <td>Validator configurare</td>
+            <td><code>uv run tests/check_config.py</code> (și <code>ExecStartPre</code> în unitatea systemd)</td>
+            <td>✅ <code>Toate verificările de configurare sunt OK!</code></td>
+          </tr>
+          <tr>
+            <td>Teste unitare</td>
+            <td><code>uv run python -m unittest discover -s tests -p 'test_*.py'</code></td>
+            <td>✅ <strong>84 teste PASS</strong></td>
+          </tr>
+          <tr>
+            <td>Sintaxă script</td>
+            <td><code>bash -n install.sh</code></td>
+            <td>✅ OK</td>
+          </tr>
+          <tr>
+            <td>Dry-run installer</td>
+            <td><code>./install.sh --non-interactive</code> în copie temporară</td>
+            <td>✅ OK (84 teste, fără atingere <code>systemd</code> / fără secrete)</td>
+          </tr>
+          <tr>
+            <td>Discord — <code>!help</code></td>
+            <td>Mesaj în canalul permis, de la utilizatorul permis</td>
+            <td>✅ Lista comenzilor active și rolul agentului, fără mențiune (<code>@</code>)</td>
+          </tr>
+          <tr>
+            <td>Discord + Groq — <code>!check</code></td>
+            <td>Health-check real (prompt <code>ping</code> către GroqCloud)</td>
+            <td>✅ <code>Conexiune Groq: OK</code>, 642 ms, model <code>openai/gpt-oss-120b</code>, răspuns <code>pong</code></td>
+          </tr>
+          <tr>
+            <td>Discord + Groq — mesaj normal</td>
+            <td>Text liber trimis în canalul permis</td>
+            <td>✅ Răspuns real de la GroqCloud în limba română</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="incidente">
+      <h2>Incidente întâlnite și rezolvate înainte de tag</h2>
+      <ul>
+        <li><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/47">#47</a> — testul CLI făcea apel HTTP real când <code>providers/groq.env</code> avea cheie; izolat, fără rețea.</li>
+        <li><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/52">#52</a> — modelul default <code>llama-3.3-70b-versatile</code> a fost retras de Groq la 16.08.2026 (<code>HTTP 404</code> la <code>!check</code>); actualizat pretutindeni la <code>openai/gpt-oss-120b</code> înainte de publicarea tag-ului.</li>
+      </ul>
+      <p class="note"><strong>Observație rămasă pentru v0.0.3:</strong>
+        <a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/50">#50</a> — în timpul testelor unitare din
+        <code>install.sh</code> apar linii <code>ERROR</code>/<code>WARNING</code> din loggeri (căi de eroare testate intenționat,
+        fără apel real la Groq). Nu afectează instalarea; e listat la Known Issues cu milestone <code>v0.0.3</code>.</p>
+    </section>
+  </main>
+
+  <footer>Document asociat tag-ului <code>v0.0.2</code> — toate datele sunt redactate; sursa de adevăr rămâne codul din repository.</footer>
+</body>
+</html>
