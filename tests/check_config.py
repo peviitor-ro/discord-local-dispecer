@@ -8,27 +8,23 @@ from pathlib import Path
 ROOT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT_DIR))
 
+from security.config import (  # noqa: E402
+    DEFAULT_COOLDOWN_SECONDS,
+    DEFAULT_MAX_INPUT_CHARS,
+    DEFAULT_TIMEOUT_SECONDS,
+    MIN_COOLDOWN_SECONDS,
+    MIN_MAX_INPUT_CHARS,
+    MIN_TIMEOUT_SECONDS,
+    WARN_COOLDOWN_SECONDS,
+    WARN_MAX_INPUT_CHARS,
+    WARN_TIMEOUT_SECONDS,
+    parse_numeric,
+)
 from security.env import read_env_values  # noqa: E402
 
 MAIN_ENV = ROOT_DIR / ".env"
 GROQ_ENV = ROOT_DIR / "providers" / "groq.env"
 ROLE_FILE = ROOT_DIR / "rol_agent.info"
-
-DEFAULT_COOLDOWN_SECONDS = 2
-DEFAULT_MAX_INPUT_CHARS = 8000
-DEFAULT_TIMEOUT_SECONDS = 25
-FREE_MODEL_MAX_INPUT_CHARS = 8000
-
-
-def _parse_numeric(raw: str | None, *, integer: bool = False) -> float | int | None:
-    """Parsează o valoare numerică ASCII, fără a o afișa în mesaje."""
-    value = (raw or "").strip()
-    if not value or not value.isascii():
-        return None
-    try:
-        return int(value) if integer else float(value)
-    except ValueError:
-        return None
 
 
 def _check_limit(
@@ -47,11 +43,11 @@ def _check_limit(
     if not raw:
         warnings.append(f"`{key}` lipsă în {file_label}; se folosește defaultul sigur `{default}`.")
         return
-    parsed = _parse_numeric(raw, integer=integer)
+    parsed = parse_numeric(raw, integer=integer)
     if parsed is None:
         errors.append(f"`{key}` din {file_label} trebuie să fie un număr valid (fără a afișa valoarea).")
         return
-    if parsed < minimum or parsed != parsed or parsed in (float("inf"), float("-inf")):
+    if parsed < minimum:
         errors.append(f"`{key}` din {file_label} trebuie să fie >= `{minimum}`.")
         return
     if maximum_warning is not None and parsed > maximum_warning:
@@ -96,8 +92,8 @@ def run_config_checks(
             "COOLDOWN_SECONDS",
             "`.env`",
             default=DEFAULT_COOLDOWN_SECONDS,
-            minimum=0,
-            maximum_warning=60,
+            minimum=MIN_COOLDOWN_SECONDS,
+            maximum_warning=WARN_COOLDOWN_SECONDS,
             errors=errors,
             warnings=warnings,
         )
@@ -114,8 +110,8 @@ def run_config_checks(
             "MAX_INPUT_CHARS",
             "`providers/groq.env`",
             default=DEFAULT_MAX_INPUT_CHARS,
-            minimum=1,
-            maximum_warning=FREE_MODEL_MAX_INPUT_CHARS,
+            minimum=MIN_MAX_INPUT_CHARS,
+            maximum_warning=WARN_MAX_INPUT_CHARS,
             integer=True,
             errors=errors,
             warnings=warnings,
@@ -125,8 +121,8 @@ def run_config_checks(
             "TIMEOUT_SECONDS",
             "`providers/groq.env`",
             default=DEFAULT_TIMEOUT_SECONDS,
-            minimum=1,
-            maximum_warning=120,
+            minimum=MIN_TIMEOUT_SECONDS,
+            maximum_warning=WARN_TIMEOUT_SECONDS,
             errors=errors,
             warnings=warnings,
         )

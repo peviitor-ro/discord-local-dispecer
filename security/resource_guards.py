@@ -12,37 +12,26 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from security.config import (
+    DEFAULT_COOLDOWN_SECONDS,
+    DEFAULT_MAX_INPUT_CHARS,
+    DEFAULT_TIMEOUT_SECONDS,
+    MIN_COOLDOWN_SECONDS,
+    MIN_MAX_INPUT_CHARS,
+    MIN_TIMEOUT_SECONDS,
+    parse_float,
+    parse_int,
+)
 from security.env import read_env_values
 from security.redaction import friendly_error_message
 
 logger = logging.getLogger("discord_bridge.resource_guards")
 
-DEFAULT_COOLDOWN_SECONDS = 2.0
-DEFAULT_MAX_INPUT_CHARS = 8000
-DEFAULT_TIMEOUT_SECONDS = 25.0
 MAX_BACKOFF_SECONDS = 60.0
 
 TRUNCATION_NOTICE = "⚠️ Mesajul a fost tăiat la {max_chars} caractere (limită de input)."
 TIMEOUT_MESSAGE = "⚠️ Cererea a expirat. Încearcă din nou în câteva secunde."
 RATE_LIMIT_MESSAGE = "⚠️ Limita de cereri a fost atinsă. Încearcă din nou în câteva secunde."
-
-
-def _parse_float(raw: str | None, default: float, *, minimum: float) -> float:
-    try:
-        value = float((raw or "").strip())
-    except (TypeError, ValueError):
-        return default
-    if value < minimum or value != value or value in (float("inf"), float("-inf")):
-        return default
-    return value
-
-
-def _parse_int(raw: str | None, default: int, *, minimum: int) -> int:
-    value = (raw or "").strip()
-    if not value or not (value.isascii() and value.isdigit()):
-        return default
-    parsed = int(value)
-    return parsed if parsed >= minimum else default
 
 
 @dataclass(frozen=True)
@@ -61,14 +50,20 @@ class ResourceLimits:
         main_data = read_env_values(main_env)
         groq_data = read_env_values(groq_env)
         return cls(
-            cooldown_seconds=_parse_float(
-                main_data.get("COOLDOWN_SECONDS"), DEFAULT_COOLDOWN_SECONDS, minimum=0.0
+            cooldown_seconds=parse_float(
+                main_data.get("COOLDOWN_SECONDS"),
+                DEFAULT_COOLDOWN_SECONDS,
+                minimum=MIN_COOLDOWN_SECONDS,
             ),
-            max_input_chars=_parse_int(
-                groq_data.get("MAX_INPUT_CHARS"), DEFAULT_MAX_INPUT_CHARS, minimum=1
+            max_input_chars=parse_int(
+                groq_data.get("MAX_INPUT_CHARS"),
+                DEFAULT_MAX_INPUT_CHARS,
+                minimum=MIN_MAX_INPUT_CHARS,
             ),
-            timeout_seconds=_parse_float(
-                groq_data.get("TIMEOUT_SECONDS"), DEFAULT_TIMEOUT_SECONDS, minimum=0.1
+            timeout_seconds=parse_float(
+                groq_data.get("TIMEOUT_SECONDS"),
+                DEFAULT_TIMEOUT_SECONDS,
+                minimum=MIN_TIMEOUT_SECONDS,
             ),
         )
 
