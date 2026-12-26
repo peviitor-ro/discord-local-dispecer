@@ -673,7 +673,12 @@ fi
 if compgen -G "$PROJECT_DIR/tests/test_*.py" >/dev/null 2>&1; then
     echo ""
     echo "🧪 Verificări de securitate (teste unitare):"
-    if ! (cd "$PROJECT_DIR" && "$UV_BIN" run python -m unittest discover -s tests -p 'test_*.py') 2>&1 | redact_stream; then
+    # Testele exercită intenționat căi de eroare (HTTP 429/500, timeout); liniile de log
+    # ale loggerilor nu sunt probleme de instalare, deci le ascundem, păstrând rezultatul
+    # unittest și eventualele traceback-uri pe ecran.
+    if ! (cd "$PROJECT_DIR" && "$UV_BIN" run python -m unittest discover -s tests -p 'test_*.py') 2>&1 \
+        | redact_stream \
+        | awk '!/(DEBUG|INFO|WARNING|ERROR|CRITICAL):[A-Za-z0-9_.]+:/'; then
         echo "❌ Testele de securitate au eșuat. Instalarea nu trebuie considerată validă." >&2
         exit 1
     fi
