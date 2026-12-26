@@ -151,6 +151,30 @@ Trimite **`!check`** în canalul permis: trebuie să răspundă cu `✅ Conexiun
 
 ---
 
+## 🔄 Schimbarea versiunii (`--version`)
+
+Pentru a trece pe o altă versiune, rulează installerul cu `--version`:
+
+```bash
+./install.sh --version=v0.0.2      # sau --version v0.0.2
+./install.sh --version=v0.0.1      # bootstrap-ul original
+./install.sh --version=latest      # ultimul cod de pe main
+```
+
+> ⚠️ **Operație distructivă (clean slate):** se șterge **tot** din folderul proiectului, inclusiv `.env`, `providers/groq.env` și `rol_agent.info` (cheile reale se pierd), păstrând doar `.git`. În terminal real se cere confirmarea `🔐 Sigur? [y/N]`; în script/CI folosește `--yes` (ex. `./install.sh --version=v0.0.2 --yes`).
+
+După aplicarea sursei, installerul **acelei versiuni** rulează automat, deci nu rămâi cu un folder incomplet:
+
+| Țintă | Ce obții |
+| --- | --- |
+| `v0.0.1` | Tagul conține doar `install.sh`, `README.md`, `LICENSE`; installerul lui v0.0.1 generează structura, `.env.example`, `tests/check_config.py`, unitatea `systemd` și un **`discord-agent.py` stub** (nu e încă agentul Discord/Groq). **Nu** cere chei și **nu** pornește `systemd`: completează `.env` / `providers/groq.env` și urmează pașii afișați la final. Dacă ai serviciul `discord-bridge` pornit de pe v0.0.2, oprește-l întâi (`sudo systemctl stop discord-bridge`). |
+| `v0.0.2` | Arborele complet al tag-ului + installerul v0.0.2 (configurare, serviciu `systemd`, teste). |
+| `latest` | Bootstrap-ul de pe `main` (3 fișiere) + installerul de pe `main`, care regenerează restul. |
+
+Tagurile prezente local în Git se extrag **offline**; `latest` și tagurile absente local se descarcă de pe GitHub (necesită rețea). Comanda simplă `./install.sh` și `./install.sh --renew` **nu** ating versiunea instalată.
+
+---
+
 ## 📄 Licență
 
 Distribuit sub licența **MIT**. Vezi fișierul `LICENSE`.
