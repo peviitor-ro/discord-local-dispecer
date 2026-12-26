@@ -15,7 +15,7 @@ from pathlib import Path
 from security.env import read_env_values
 from security.redaction import friendly_error_message
 
-logger = logging.getLogger("discord_local_dispecer.resource_guards")
+logger = logging.getLogger("discord_bridge.resource_guards")
 
 DEFAULT_COOLDOWN_SECONDS = 2.0
 DEFAULT_MAX_INPUT_CHARS = 8000

@@ -244,7 +244,7 @@ prompt_value() {
 }
 
 echo "=================================================="
-echo "🏗️  Discord Local Dispecer — Installer v0.0.2"
+echo "🏗️  Discord Bridge — Installer v0.0.2"
 echo "📁 Director: $PROJECT_DIR"
 echo "👤 Utilizator: $CURRENT_USER"
 echo "=================================================="
@@ -614,7 +614,7 @@ cat << 'INNER' > "$PROJECT_DIR/discord-agent.py"
 # ]
 # ///
 
-"""Discord Local Dispecer — punct de intrare (stub instalat de install.sh).
+"""Discord Bridge — punct de intrare (stub instalat de install.sh).
 
 Securitate: procesează exclusiv mesaje de la autorul permis, în canalul
 permis, non-bot. Orice alt mesaj este ignorat silențios.
@@ -639,7 +639,7 @@ GROQ_ENV = ROOT_DIR / "providers" / "groq.env"
 
 secrets = SecretRegistry.from_env(MAIN_ENV, GROQ_ENV)
 configure_safe_logging(secrets)
-logger = logging.getLogger("discord_local_dispecer")
+logger = logging.getLogger("discord_bridge")
 
 
 async def main() -> None:
@@ -694,7 +694,7 @@ SERVICE_FILE="$PROJECT_DIR/deploy/${SERVICE_NAME}.service"
 
 cat << 'INNER' > "$SERVICE_TEMPLATE"
 [Unit]
-Description=Discord Local Dispecer (__SERVICE_NAME__)
+Description=Discord Bridge (__SERVICE_NAME__)
 After=network-online.target
 Wants=network-online.target
 

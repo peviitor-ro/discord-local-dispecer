@@ -6,7 +6,7 @@
 # ]
 # ///
 
-"""Discord Local Dispecer v0.0.2 — punct de intrare.
+"""Discord Bridge v0.0.2 — punct de intrare.
 
 Securitate: allowlist strict (#1), redactare secrete (#2) și gărzi de resurse
 (cooldown / limită input / timeout & rate limit, #3).
@@ -43,7 +43,7 @@ GROQ_ENV = ROOT_DIR / "providers" / "groq.env"
 
 secrets = SecretRegistry.from_env(MAIN_ENV, GROQ_ENV)
 configure_safe_logging(secrets)
-logger = logging.getLogger("discord_local_dispecer")
+logger = logging.getLogger("discord_bridge")
 
 
 def _handle_fatal(exc: BaseException) -> None:
