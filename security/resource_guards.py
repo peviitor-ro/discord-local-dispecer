@@ -85,10 +85,18 @@ class Cooldown:
         return True
 
     def extend(self, seconds: float) -> None:
-        """Extinde cooldown-ul intern (ex. pe baza lui retry-after de la HTTP 429)."""
+        """Extinde cooldown-ul **de la acum**, nu de la ultima aprobare (HTTP 429 retry-after).
+
+        O cerere lentă (timeout, 429 tratat târziu) nu trebuie să consume din backoff:
+        block-ul începe la momentul primirii răspunsului, indiferent cât a durat apelul.
+        Extensii consecutive se acumulează fără să scurteze un backoff deja activ.
+        """
         bounded = min(max(0.0, seconds), MAX_BACKOFF_SECONDS)
-        last = self._last_allowed if self._last_allowed is not None else self._clock()
-        self._last_allowed = last + bounded
+        if bounded <= 0.0:
+            return
+        now = self._clock()
+        base = max(now, self._last_allowed) if self._last_allowed is not None else now
+        self._last_allowed = base + bounded
 
 
 def truncate_input(content: str, max_chars: int) -> tuple[str, bool]:
