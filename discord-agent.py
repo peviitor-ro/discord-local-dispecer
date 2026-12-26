@@ -32,6 +32,7 @@ from security.allowlist import is_message_allowed, load_allowlist
 from security.redaction import (
     SecretRegistry,
     configure_safe_logging,
+    friendly_error_message,
     redact_exception,
 )
 from security.resource_guards import Cooldown, ResourceLimits
@@ -123,9 +124,16 @@ async def main() -> None:
                 )
                 return
             async with message.channel.typing():
-                reply = await cmd.handler(content)
-            if reply:
-                await message.channel.send(reply, allowed_mentions=discord.AllowedMentions.none())
+                try:
+                    reply = await cmd.handler(content)
+                    if reply:
+                        await message.channel.send(reply, allowed_mentions=discord.AllowedMentions.none())
+                except Exception as exc:
+                    logger.error("Eroare handler comandă: %s", redact_exception(exc, secrets))
+                    await message.channel.send(
+                        friendly_error_message(),
+                        allowed_mentions=discord.AllowedMentions.none(),
+                    )
             return
 
         # ── Mesaj obișnuit → Groq prin dispecer, cu indicator typing ──
