@@ -8,7 +8,7 @@ from pathlib import Path
 
 from security.env import read_env_values
 
-logger = logging.getLogger("discord_local_dispecer.allowlist")
+logger = logging.getLogger("discord_bridge.allowlist")
 ROOT_DIR = Path(__file__).resolve().parent.parent
 MAIN_ENV = ROOT_DIR / ".env"
 

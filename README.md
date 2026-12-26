@@ -1,4 +1,4 @@
-# 🤖 Discord Local Dispecer (`v0.0.1` — Bootstrap & Infrastructure)
+# 🤖 Discord Bridge (`v0.0.2` — Bootstrap & Infrastructure)
 
 Un agent/dispecer AI ușor pentru **Raspberry Pi**, care conectează un canal privat de **Discord** cu modele LLM prin **Groq**. Rulează ca serviciu `systemd`, izolat per director (fiecare folder are propriile fișiere `.env` și propria unitate de serviciu).
 
