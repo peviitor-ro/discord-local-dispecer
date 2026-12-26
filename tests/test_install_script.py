@@ -1,0 +1,31 @@
+"""Teste de gardă: install.sh nu trebuie să dubleze modulele security/*."""
+
+from __future__ import annotations
+
+import unittest
+from pathlib import Path
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+INSTALL_SH = ROOT_DIR / "install.sh"
+
+
+class InstallScriptTests(unittest.TestCase):
+    def test_install_script_does_not_embed_security_modules(self) -> None:
+        content = INSTALL_SH.read_text(encoding="utf-8")
+        # Sursa de adevăr pentru security/* este în repo; installer-ul doar verifică prezența.
+        self.assertNotIn('cat << \'INNER\' > "$PROJECT_DIR/security/env.py"', content)
+        self.assertNotIn('cat << \'INNER\' > "$PROJECT_DIR/security/allowlist.py"', content)
+        self.assertNotIn('cat << \'INNER\' > "$PROJECT_DIR/security/redaction.py"', content)
+        self.assertNotIn("def read_env_values(", content)
+        self.assertNotIn("class SecretRegistry", content)
+
+    def test_install_script_checks_required_security_files(self) -> None:
+        content = INSTALL_SH.read_text(encoding="utf-8")
+        for required in ("security/env.py", "security/allowlist.py", "security/redaction.py"):
+            self.assertIn(required, content)
+        self.assertIn("mkdir -p \"$PROJECT_DIR/security\"", content)
+        self.assertIn("touch \"$PROJECT_DIR/security/__init__.py\"", content)
+
+
+if __name__ == "__main__":
+    unittest.main()

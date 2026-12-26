@@ -51,10 +51,15 @@ class Allowlist:
         if author is None or channel is None:
             return False
 
+        # DM / group DM / contexte fără guild: ignorate silențios.
+        guild = getattr(message, "guild", "missing")
+        if guild is None:
+            return False
+
         channel_type = getattr(channel, "type", None)
         if channel_type is not None:
             type_name = getattr(channel_type, "name", str(channel_type)).lower()
-            if "dm" in type_name:
+            if "dm" in type_name or "private" in type_name or "group" in type_name:
                 return False
 
         return self.allows(

@@ -69,9 +69,18 @@ async def main() -> None:
     await client.start(token)
 
 
+def _handle_fatal(exc: BaseException) -> None:
+    """Loghează/redactează o eroare fatală fără a expune secrete."""
+    message = secrets.redact(str(exc) or exc.__class__.__name__)
+    logger.error("Pornire eșuată: %s", message)
+    print(f"❌ {message}", file=sys.stderr)
+
+
 if __name__ == "__main__":
     try:
         asyncio.run(main())
-    except (RuntimeError, ValueError) as exc:
-        print(f"❌ {secrets.redact(str(exc))}", file=sys.stderr)
+    except KeyboardInterrupt:
+        raise
+    except BaseException as exc:
+        _handle_fatal(exc)
         sys.exit(1)
