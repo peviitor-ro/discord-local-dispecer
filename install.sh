@@ -665,14 +665,28 @@ fi
 echo "=================================================="
 echo "✅ Instalare finalizată!"
 if [ "$INTERACTIVE" -eq 1 ]; then
-    echo "👉 Activează serviciul systemd:"
+    echo "🚀 Instalare și pornire serviciu systemd (cere sudo)..."
+    if sudo -v \
+        && sudo cp "$SERVICE_FILE" "/etc/systemd/system/${SERVICE_NAME}.service" \
+        && sudo systemctl daemon-reload \
+        && sudo systemctl enable --now "$SERVICE_NAME"; then
+        echo "✅ Serviciul $SERVICE_NAME este activat și pornit."
+        echo "   Status:   sudo systemctl status $SERVICE_NAME"
+        echo "   Loguri:   sudo journalctl -u $SERVICE_NAME -f"
+    else
+        echo "⚠️  Pornirea automată a eșuat (sunt necesare sudo / systemd)." >&2
+        echo "   Rulează manual:" >&2
+        echo "      sudo cp $SERVICE_FILE /etc/systemd/system/" >&2
+        echo "      sudo systemctl daemon-reload && sudo systemctl enable --now $SERVICE_NAME" >&2
+    fi
 else
     echo "👉 Următorii pași:"
     echo "   1. Rulează ./install.sh într-un terminal real pentru configurare ghidată"
-    echo "      (sau ./install.sh --renew pentru a re-intreba valorile; fără LLM/AI)."
+    echo "      (sau ./install.sh --renew pentru a re-intreba valorile; fără LLM/AI),"
+    echo "      care instalează și pornește automat serviciul systemd."
     echo "   2. Validează: uv run tests/check_config.py"
-    echo "   3. Activează serviciul systemd:"
+    echo "   Sau activează manual:"
+    echo "      sudo cp $SERVICE_FILE /etc/systemd/system/"
+    echo "      sudo systemctl daemon-reload && sudo systemctl enable --now $SERVICE_NAME"
 fi
-echo "      sudo cp $SERVICE_FILE /etc/systemd/system/"
-echo "      sudo systemctl daemon-reload && sudo systemctl enable --now $SERVICE_NAME"
 echo "=================================================="
