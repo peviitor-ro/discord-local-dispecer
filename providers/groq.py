@@ -26,6 +26,16 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
+from security.config import (  # noqa: E402
+    DEFAULT_MAX_INPUT_CHARS,
+    DEFAULT_MAX_OUTPUT_TOKENS,
+    DEFAULT_TIMEOUT_SECONDS,
+    MIN_MAX_INPUT_CHARS,
+    MIN_MAX_OUTPUT_TOKENS,
+    MIN_TIMEOUT_SECONDS,
+    parse_float,
+    parse_int,
+)
 from security.env import read_env_values  # noqa: E402
 from security.redaction import (  # noqa: E402
     SecretRegistry,
@@ -33,8 +43,6 @@ from security.redaction import (  # noqa: E402
     redact_exception,
 )
 from security.resource_guards import (  # noqa: E402
-    DEFAULT_MAX_INPUT_CHARS,
-    DEFAULT_TIMEOUT_SECONDS,
     extract_retry_after,
     extract_status_code,
     safe_error_message,
@@ -47,7 +55,6 @@ ROLE_FILE = ROOT_DIR / "rol_agent.info"
 
 API_URL = "https://api.groq.com/openai/v1/chat/completions"
 DEFAULT_MODEL = "llama-3.3-70b-versatile"
-DEFAULT_MAX_OUTPUT_TOKENS = 4096
 DEFAULT_SYSTEM_PROMPT = "Ești un asistent tehnic care răspunde scurt, clar, în limba română."
 PROVIDER_NOT_CONFIGURED_MESSAGE = "⚠️ Providerul Groq nu este configurat (lipsește cheia API)."
 
@@ -79,26 +86,16 @@ class GroqConfig:
         return cls(
             api_key=(data.get("GROQ_API_KEY") or "").strip(),
             model=(data.get("GROQ_MODEL") or "").strip() or DEFAULT_MODEL,
-            max_input_chars=_parse_int(data.get("MAX_INPUT_CHARS"), DEFAULT_MAX_INPUT_CHARS),
-            max_output_tokens=_parse_int(data.get("MAX_OUTPUT_TOKENS"), DEFAULT_MAX_OUTPUT_TOKENS),
-            timeout_seconds=_parse_float(data.get("TIMEOUT_SECONDS"), DEFAULT_TIMEOUT_SECONDS),
+            max_input_chars=parse_int(
+                data.get("MAX_INPUT_CHARS"), DEFAULT_MAX_INPUT_CHARS, minimum=MIN_MAX_INPUT_CHARS
+            ),
+            max_output_tokens=parse_int(
+                data.get("MAX_OUTPUT_TOKENS"), DEFAULT_MAX_OUTPUT_TOKENS, minimum=MIN_MAX_OUTPUT_TOKENS
+            ),
+            timeout_seconds=parse_float(
+                data.get("TIMEOUT_SECONDS"), DEFAULT_TIMEOUT_SECONDS, minimum=MIN_TIMEOUT_SECONDS
+            ),
         )
-
-
-def _parse_int(raw: str | None, default: int) -> int:
-    value = (raw or "").strip()
-    if not value or not (value.isascii() and value.isdigit()):
-        return default
-    parsed = int(value)
-    return parsed if parsed > 0 else default
-
-
-def _parse_float(raw: str | None, default: float) -> float:
-    try:
-        value = float((raw or "").strip())
-    except (TypeError, ValueError):
-        return default
-    return value if 0.1 <= value < float("inf") else default
 
 
 def load_system_prompt(role_path: Path | str = ROLE_FILE) -> str:
