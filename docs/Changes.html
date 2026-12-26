@@ -92,6 +92,7 @@
           <tr><td><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/40">#40</a></td><td><code>SecretRegistry</code> încarcă doar 2 chei exacte din <code>.env</code> / <code>groq.env</code></td><td><code>v0.0.3</code></td></tr>
           <tr><td><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/42">#42</a></td><td>Lipsă CI pentru teste, <code>bash -n install.sh</code> și smoke-test al installerului</td><td><code>v0.0.3</code></td></tr>
           <tr><td><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/43">#43</a></td><td><code>install.sh --version</code> nu regenerează structura pentru tag-uri non-latest</td><td><code>v0.0.3</code></td></tr>
+          <tr><td><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/50">#50</a></td><td><code>install.sh</code> afișează <code>ERROR</code>/<code>WARNING</code> înșelătoare din testele unitare la re-rularea pe o instalare configurată</td><td><code>v0.0.3</code></td></tr>
         </tbody>
       </table>
       <p><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/28">#28</a> (crearea Release-ului GitHub v0.0.2)
@@ -99,7 +100,7 @@
 
       <h3>Verificări</h3>
       <ul>
-        <li><code>uv run python -m unittest discover -s tests -p 'test_*.py'</code> → 83 teste PASS</li>
+        <li><code>uv run python -m unittest discover -s tests -p 'test_*.py'</code> → 84 teste PASS</li>
         <li><code>bash -n install.sh</code> → OK; smoke <code>./install.sh --non-interactive</code> în director temporar → OK</li>
         <li>În așteptare: instalare manuală pe Raspberry Pi și test cu chei reale Discord/GroqCloud înainte de tag</li>
       </ul>
