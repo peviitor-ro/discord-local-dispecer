@@ -14,13 +14,14 @@ USER_ID = 987654321098765432
 
 
 def make_message(*, channel_id=CHANNEL_ID, author_id=USER_ID, is_bot=False, channel_type=None,
-                 content="mesaj de test care nu trebuie logat"):
+                 guild=object(), content="mesaj de test care nu trebuie logat"):
     channel = SimpleNamespace(id=channel_id)
     if channel_type is not None:
         channel.type = SimpleNamespace(name=channel_type)
     return SimpleNamespace(
         channel=channel,
         author=SimpleNamespace(id=author_id, bot=is_bot),
+        guild=guild,
         content=content,
     )
 
@@ -42,11 +43,17 @@ class AllowlistTests(unittest.TestCase):
         self.assertFalse(is_message_allowed(make_message(channel_id=222), self.allowlist))
 
     def test_dm_rejected(self) -> None:
+        # DM direct: guild este None.
+        self.assertFalse(is_message_allowed(make_message(guild=None), self.allowlist))
+        # Tip canal DM, chiar dacă cineva ar furniza un guild (defensiv).
         self.assertFalse(is_message_allowed(
             make_message(channel_id=CHANNEL_ID, channel_type="dm"), self.allowlist
         ))
         self.assertFalse(is_message_allowed(
-            make_message(channel_id=555, channel_type="dm"), self.allowlist
+            make_message(channel_id=555, channel_type="private"), self.allowlist
+        ))
+        self.assertFalse(is_message_allowed(
+            make_message(channel_id=CHANNEL_ID, channel_type="group"), self.allowlist
         ))
 
     def test_string_ids_rejected(self) -> None:
@@ -83,6 +90,27 @@ class AllowlistTests(unittest.TestCase):
             with self.assertRaises(ValueError) as ctx:
                 load_allowlist(env_file)
             self.assertNotIn("not-an-id", str(ctx.exception))
+
+
+    def test_load_allowlist_rejects_missing_key(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            env_file = Path(tmp) / ".env"
+            env_file.write_text("DISCORD_CHANNEL_ID=123\n", encoding="utf-8")
+            with self.assertRaises(ValueError) as ctx:
+                load_allowlist(env_file)
+            self.assertIn("DISCORD_USER_ID", str(ctx.exception))
+
+    def test_load_allowlist_rejects_empty_value(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            env_file = Path(tmp) / ".env"
+            env_file.write_text("DISCORD_CHANNEL_ID=123\nDISCORD_USER_ID=   \n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                load_allowlist(env_file)
+
+    def test_load_allowlist_rejects_missing_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(ValueError):
+                load_allowlist(Path(tmp) / "missing.env")
 
 
 if __name__ == "__main__":

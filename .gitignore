@@ -1,0 +1,10 @@
+.env
+*.env
+*.service
+!*.env.example
+!*.service.example
+__pycache__/
+*.py[cod]
+workspace/
+.uv-cache/
+.venv/

@@ -348,7 +348,8 @@ GROQ_ENV_FILE="$PROJECT_DIR/providers/groq.env"
 echo "📂 Creare structură de directoare..."
 mkdir -p "$PROJECT_DIR"/{commands,providers,security,tests,deploy}
 
-# 3. Generare .gitignore
+# 3. Generare .gitignore (nu suprascrie dacă există)
+if [ ! -f "$PROJECT_DIR/.gitignore" ]; then
 cat << 'INNER' > "$PROJECT_DIR/.gitignore"
 .env
 *.env
@@ -359,7 +360,9 @@ __pycache__/
 *.py[cod]
 workspace/
 .uv-cache/
+.venv/
 INNER
+fi
 
 # 4. Generare șabloane .example (fără valori reale)
 cat << 'INNER' > "$PROJECT_DIR/.env.example"
@@ -422,10 +425,20 @@ fi
 # 7. Generare fișiere de inițializare pachete Python
 touch "$PROJECT_DIR/commands/__init__.py"
 touch "$PROJECT_DIR/providers/__init__.py"
-touch "$PROJECT_DIR/security/__init__.py"
 touch "$PROJECT_DIR/tests/__init__.py"
+mkdir -p "$PROJECT_DIR/security"
+touch "$PROJECT_DIR/security/__init__.py"
 
-# 8. Generare validator configurare: tests/check_config.py
+# Modulul security/ (allowlist, env, redaction) este sursa de adevăr din repo.
+# install.sh nu îl suprascrie; verificăm doar prezența pe instalări incomplete.
+for required in security/env.py security/allowlist.py security/redaction.py; do
+    if [ ! -f "$PROJECT_DIR/$required" ]; then
+        echo "⚠️  Lipsă: $required (repo incomplet). Re-clonează repository-ul sau restaurează fișierul."
+    fi
+done
+
+# 8. Generare validator configurare: tests/check_config.py (nu suprascrie dacă există)
+if [ ! -f "$PROJECT_DIR/tests/check_config.py" ]; then
 cat << 'INNER' > "$PROJECT_DIR/tests/check_config.py"
 # /// script
 # requires-python = ">=3.11"
@@ -457,14 +470,14 @@ def run_config_checks() -> tuple[bool, list[str], list[str]]:
         channel_id = (env_data.get("DISCORD_CHANNEL_ID") or "").strip()
         if not channel_id:
             errors.append("Ai uitat să adaugi `DISCORD_CHANNEL_ID` în `.env`.")
-        elif not channel_id.isdigit():
-            errors.append(f"`DISCORD_CHANNEL_ID` trebuie să fie numeric (ai pus: `{channel_id}`).")
+        elif not (channel_id.isascii() and channel_id.isdigit()):
+            errors.append("`DISCORD_CHANNEL_ID` trebuie să fie un ID numeric valid (doar cifre).")
 
         user_id = (env_data.get("DISCORD_USER_ID") or "").strip()
         if not user_id:
             errors.append("Ai uitat să adaugi `DISCORD_USER_ID` în `.env`.")
-        elif not user_id.isdigit():
-            errors.append(f"`DISCORD_USER_ID` trebuie să fie numeric (ai pus: `{user_id}`).")
+        elif not (user_id.isascii() and user_id.isdigit()):
+            errors.append("`DISCORD_USER_ID` trebuie să fie un ID numeric valid (doar cifre).")
 
     if not GROQ_ENV.exists():
         errors.append("Lipsește fișierul `providers/groq.env`.")
@@ -495,23 +508,90 @@ if __name__ == "__main__":
     print("\n" + format_report(ok, errs, warns) + "\n")
     sys.exit(0 if ok else 1)
 INNER
+fi
 
-# 9. Generare stub discord-agent.py (v0.0.1 - verifică pornirea serviciului)
+# 9. Generare stub discord-agent.py (v0.0.2 - allowlist strict)
 if [ ! -f "$PROJECT_DIR/discord-agent.py" ]; then
 cat << 'INNER' > "$PROJECT_DIR/discord-agent.py"
 # /// script
 # requires-python = ">=3.11"
 # dependencies = [
+#     "discord.py",
 #     "python-dotenv",
 # ]
 # ///
 
-import time
+"""Discord Local Dispecer — punct de intrare (stub instalat de install.sh).
+
+Securitate: procesează exclusiv mesaje de la autorul permis, în canalul
+permis, non-bot. Orice alt mesaj este ignorat silențios.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import sys
+from pathlib import Path
+
+import discord
+from dotenv import dotenv_values
+
+from security.allowlist import is_message_allowed, load_allowlist
+from security.redaction import SecretRegistry, configure_safe_logging, friendly_error_message
+
+ROOT_DIR = Path(__file__).resolve().parent
+MAIN_ENV = ROOT_DIR / ".env"
+GROQ_ENV = ROOT_DIR / "providers" / "groq.env"
+
+secrets = SecretRegistry.from_env(MAIN_ENV, GROQ_ENV)
+configure_safe_logging(secrets)
+logger = logging.getLogger("discord_local_dispecer")
+
+
+async def main() -> None:
+    env = dotenv_values(MAIN_ENV)
+    token = (env.get("DISCORD_TOKEN") or "").strip()
+    del env
+    if not token:
+        raise RuntimeError("DISCORD_TOKEN lipsește din .env")
+
+    allowlist = load_allowlist(MAIN_ENV)
+    intents = discord.Intents.default()
+    intents.message_content = True
+    client = discord.Client(intents=intents)
+
+    @client.event
+    async def on_message(message: discord.Message) -> None:
+        if not is_message_allowed(message, allowlist):
+            return
+        try:
+            pass  # următoarele brick-uri: comenzi + provider Groq
+        except Exception as exc:
+            logger.error("Eroare la procesare: %s", secrets.redact(str(exc)))
+            await message.channel.send(friendly_error_message())
+
+    @client.event
+    async def on_ready() -> None:
+        logger.info("Agent pornit cu allowlist activ (canal + utilizator).")
+
+    await client.start(token)
+
+
+def _handle_fatal(exc: BaseException) -> None:
+    message = secrets.redact(str(exc) or exc.__class__.__name__)
+    logger.error("Pornire eșuată: %s", message)
+    print(f"❌ {message}", file=sys.stderr)
+
 
 if __name__ == "__main__":
-    print("[v0.0.1] Scheletul Discord Local Dispecer a pornit cu succes! Aștept logica v0.1 MVP...")
-    while True:
-        time.sleep(60)
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        raise
+    except BaseException as exc:
+        _handle_fatal(exc)
+        sys.exit(1)
 INNER
 fi
 
