@@ -7,6 +7,7 @@ from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 INSTALL_SH = ROOT_DIR / "install.sh"
+GITIGNORE = ROOT_DIR / ".gitignore"
 
 
 class InstallScriptTests(unittest.TestCase):
@@ -45,6 +46,15 @@ class InstallScriptTests(unittest.TestCase):
         self.assertIn('if [ "$INTERACTIVE" -eq 1 ]; then', content)
         # Modul non-interactiv (smoke-test/CI) nu atinge systemd-ul sistemului.
         self.assertIn('echo "   Sau activează manual:"', content)
+
+    def test_gitignore_and_installer_are_in_sync(self) -> None:
+        installer = INSTALL_SH.read_text(encoding="utf-8")
+        start = 'if [ ! -f "$PROJECT_DIR/.gitignore" ]; then\ncat << \'INNER\' > "$PROJECT_DIR/.gitignore"\n'
+        end = "\nINNER\nfi"
+        embedded = installer.split(start, 1)[1].split(end, 1)[0]
+        self.assertEqual(GITIGNORE.read_text(encoding="utf-8"), embedded + "\n")
+        # uv poate regenera local uv.lock; e ignorat, nu urmărit de Git.
+        self.assertIn("uv.lock", GITIGNORE.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

@@ -361,6 +361,7 @@ __pycache__/
 workspace/
 .uv-cache/
 .venv/
+uv.lock
 INNER
 fi
 
