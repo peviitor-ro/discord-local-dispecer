@@ -27,6 +27,7 @@ from security.redaction import (
     SecretRegistry,
     configure_safe_logging,
     friendly_error_message,
+    redact_exception,
 )
 
 ROOT_DIR = Path(__file__).resolve().parent
@@ -36,6 +37,13 @@ GROQ_ENV = ROOT_DIR / "providers" / "groq.env"
 secrets = SecretRegistry.from_env(MAIN_ENV, GROQ_ENV)
 configure_safe_logging(secrets)
 logger = logging.getLogger("discord_local_dispecer")
+
+
+def _handle_fatal(exc: BaseException) -> None:
+    """Eroare fatală la pornire: log și stderr redactate, fără traceback brut."""
+    message = redact_exception(exc, secrets)
+    logger.error("Pornire eșuată: %s", message)
+    print(f"❌ {message}", file=sys.stderr)
 
 
 async def main() -> None:
@@ -59,7 +67,8 @@ async def main() -> None:
             # Bricks următoare: comenzi + provider Groq (#4, #5)
             pass
         except Exception as exc:
-            logger.error("Eroare la procesare: %s", secrets.redact(str(exc)))
+            logger.error("Eroare la procesare: %s", redact_exception(exc, secrets))
+            # Pe Discord trimitem doar mesajul prietenos: fără stack trace / eroare brută.
             await message.channel.send(friendly_error_message())
 
     @client.event
@@ -67,13 +76,6 @@ async def main() -> None:
         logger.info("Agent pornit cu allowlist activ (canal + utilizator).")
 
     await client.start(token)
-
-
-def _handle_fatal(exc: BaseException) -> None:
-    """Loghează/redactează o eroare fatală fără a expune secrete."""
-    message = secrets.redact(str(exc) or exc.__class__.__name__)
-    logger.error("Pornire eșuată: %s", message)
-    print(f"❌ {message}", file=sys.stderr)
 
 
 if __name__ == "__main__":
