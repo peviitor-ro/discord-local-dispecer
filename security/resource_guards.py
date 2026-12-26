@@ -111,19 +111,19 @@ def is_timeout_exception(exc: BaseException) -> bool:
     return "timeout" in type(exc).__name__.lower()
 
 
-def extract_status_code(exc: BaseException) -> int | None:
-    """Extrage codul HTTP dintr-o excepție de tip httpx/aiohttp, dacă există."""
-    direct = getattr(exc, "status_code", None)
+def extract_status_code(exc_or_response: object) -> int | None:
+    """Extrage codul HTTP dintr-o excepție sau un response, dacă există."""
+    direct = getattr(exc_or_response, "status_code", None)
     if isinstance(direct, int):
         return direct
-    response = getattr(exc, "response", None)
+    response = getattr(exc_or_response, "response", None)
     status = getattr(response, "status_code", None)
     return status if isinstance(status, int) else None
 
 
-def extract_retry_after(exc: BaseException) -> float | None:
-    """Extrage ``retry-after`` (secunde) din response, fără a-l afișa pe Discord."""
-    response = getattr(exc, "response", None)
+def extract_retry_after(exc_or_response: object) -> float | None:
+    """Extrage ``retry-after`` (secunde) dintr-o excepție sau un response HTTP."""
+    response = getattr(exc_or_response, "response", exc_or_response)
     headers = getattr(response, "headers", None)
     get_header = getattr(headers, "get", None)
     if not callable(get_header):

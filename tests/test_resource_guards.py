@@ -94,6 +94,10 @@ class ResourceGuardsTests(unittest.TestCase):
         )
         self.assertEqual(extract_status_code(exc), 429)
         self.assertEqual(extract_retry_after(exc), 7.0)
+        # Acceptă direct și un obiect response (httpx.Response etc.).
+        response = SimpleNamespace(status_code=429, headers={"retry-after": "3"})
+        self.assertEqual(extract_status_code(response), 429)
+        self.assertEqual(extract_retry_after(response), 3.0)
         self.assertIsNone(extract_retry_after(SimpleNamespace(response=None)))
         self.assertIsNone(extract_retry_after(SimpleNamespace(response=SimpleNamespace(headers={}))))
 
