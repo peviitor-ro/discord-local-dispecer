@@ -22,6 +22,7 @@ class InstallScriptTests(unittest.TestCase):
     def test_install_script_checks_required_security_files(self) -> None:
         content = INSTALL_SH.read_text(encoding="utf-8")
         for required in (
+            "discord-agent.py",
             "security/env.py",
             "security/allowlist.py",
             "security/redaction.py",
@@ -32,6 +33,11 @@ class InstallScriptTests(unittest.TestCase):
             self.assertIn(required, content)
         self.assertIn("mkdir -p \"$PROJECT_DIR/security\"", content)
         self.assertIn("touch \"$PROJECT_DIR/security/__init__.py\"", content)
+
+    def test_install_script_does_not_embed_discord_agent_stub(self) -> None:
+        content = INSTALL_SH.read_text(encoding="utf-8")
+        self.assertNotIn('cat << \'INNER\' > "$PROJECT_DIR/discord-agent.py"', content)
+        self.assertNotIn("următoarele brick-uri", content)
 
 
 if __name__ == "__main__":
