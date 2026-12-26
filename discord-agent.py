@@ -9,8 +9,8 @@
 
 """Discord Bridge v0.0.2 — punct de intrare.
 
-Securitate: allowlist strict (#1), redactare secrete (#2) și gărzi de resurse
-(cooldown / limită input / timeout & rate limit, #3).
+Securitate: allowlist strict (#1), redactare secrete (#2), gărzi de resurse (#3)
+și provider Groq async (#4) prin dispecerul de mesaje.
 """
 
 from __future__ import annotations
@@ -23,20 +23,15 @@ from pathlib import Path
 import discord
 from dotenv import dotenv_values
 
+from commands.dispatch import dispatch_message
+from providers.groq import close_client, generate as groq_generate
 from security.allowlist import is_message_allowed, load_allowlist
 from security.redaction import (
     SecretRegistry,
     configure_safe_logging,
     redact_exception,
 )
-from security.resource_guards import (
-    Cooldown,
-    ResourceLimits,
-    TRUNCATION_NOTICE,
-    extract_retry_after,
-    safe_error_message,
-    truncate_input,
-)
+from security.resource_guards import Cooldown, ResourceLimits
 
 ROOT_DIR = Path(__file__).resolve().parent
 MAIN_ENV = ROOT_DIR / ".env"
@@ -73,31 +68,29 @@ async def main() -> None:
         # ── Guard unic la intrare: tot restul e ignorat silențios ──
         if not is_message_allowed(message, allowlist):
             return
-        # ── Anti-spam: fără call API în timpul cooldown-ului ──
-        if not cooldown.allow():
-            logger.debug("Mesaj ignorat: cooldown activ (fără conținut în log).")
-            return
-
-        content, was_truncated = truncate_input(message.content, limits.max_input_chars)
-        if was_truncated:
-            await message.channel.send(TRUNCATION_NOTICE.format(max_chars=limits.max_input_chars))
-
-        try:
-            # Bricks următoare: comenzi + provider Groq (#4, #5)
-            # Providerul va folosi `content` și `httpx.Timeout(limits.timeout_seconds)`.
-            pass
-        except Exception as exc:
-            logger.error("Eroare la procesare: %s", redact_exception(exc, secrets))
-            retry_after = extract_retry_after(exc)
-            if retry_after is not None:
-                cooldown.extend(retry_after)
-            await message.channel.send(safe_error_message(exc))
+        result = await dispatch_message(
+            message.content,
+            provider_call=groq_generate,
+            cooldown=cooldown,
+            max_input_chars=limits.max_input_chars,
+            secrets=secrets,
+            logger=logger,
+        )
+        if result.cooldown_extend is not None:
+            cooldown.extend(result.cooldown_extend)
+        allowed_mentions = discord.AllowedMentions.none()
+        for reply in result.replies:
+            await message.channel.send(reply, allowed_mentions=allowed_mentions)
 
     @client.event
     async def on_ready() -> None:
         logger.info("Agent pornit cu allowlist activ (canal + utilizator).")
 
-    await client.start(token)
+    try:
+        await client.start(token)
+    finally:
+        # Închide httpx.AsyncClient partajat la oprirea serviciului.
+        await close_client()
 
 
 if __name__ == "__main__":

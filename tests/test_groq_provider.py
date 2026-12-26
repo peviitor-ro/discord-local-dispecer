@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import io
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 import httpx
 
+from providers import groq as groq_module
 from providers.groq import (
     API_URL,
     DEFAULT_MODEL,
@@ -17,7 +20,11 @@ from providers.groq import (
     GroqProvider,
     load_system_prompt,
 )
-from security.resource_guards import RATE_LIMIT_MESSAGE, TIMEOUT_MESSAGE
+from security.resource_guards import (
+    RATE_LIMIT_MESSAGE,
+    TIMEOUT_MESSAGE,
+    ResourceLimits,
+)
 
 FAKE_KEY = "gsk_FAKEKEY123456789012345678901234567890"
 FAKE_TOKEN = "AAAAAAAAAAAAAAAAAAAAAAAAAA.BBBBBB.CCCCCCCCCCCCCCCCCCCCCCCCCCC"
@@ -180,6 +187,86 @@ class GroqProviderTests(unittest.IsolatedAsyncioTestCase):
             role = Path(tmp) / "rol_agent.info"
             role.write_text("   \n", encoding="utf-8")
             self.assertEqual(load_system_prompt(role), DEFAULT_SYSTEM_PROMPT)
+
+    async def test_custom_groq_model_is_sent_in_request(self) -> None:
+        captured: dict[str, object] = {}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            captured["body"] = json.loads(request.content)
+            return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
+
+        cfg = GroqConfig(api_key=FAKE_KEY, model="llama-3.1-8b-instant")
+        provider = self._provider(handler, config=cfg)
+        result = await provider.generate("test")
+        await provider.aclose()
+
+        self.assertTrue(result.ok)
+        body = captured["body"]
+        assert isinstance(body, dict)
+        self.assertEqual(body["model"], "llama-3.1-8b-instant")
+
+    async def test_internal_client_uses_timeout_seconds(self) -> None:
+        cfg = GroqConfig(api_key=FAKE_KEY, timeout_seconds=12.5)
+        provider = GroqProvider(cfg, system_prompt="rol")
+        try:
+            self.assertEqual(provider.client.timeout.connect, 12.5)
+            self.assertEqual(provider.client.timeout.read, 12.5)
+            self.assertEqual(provider.client.timeout.write, 12.5)
+            self.assertEqual(provider.client.timeout.pool, 12.5)
+        finally:
+            await provider.aclose()
+
+    async def test_shared_provider_reuses_client_and_closes_on_shutdown(self) -> None:
+        calls = 0
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            nonlocal calls
+            calls += 1
+            return httpx.Response(200, json={"choices": [{"message": {"content": f"răspuns {calls}"}}]})
+
+        previous = groq_module._shared_provider
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        try:
+            groq_module._shared_provider = GroqProvider(
+                GroqConfig(api_key=FAKE_KEY), client=client, system_prompt="rol"
+            )
+            first = await groq_module.generate("una")
+            second = await groq_module.generate("doua")
+            self.assertEqual(first.text, "răspuns 1")
+            self.assertEqual(second.text, "răspuns 2")
+            self.assertIs(groq_module.get_provider().client, client)
+            await groq_module.close_client()
+            self.assertIsNone(groq_module._shared_provider)
+        finally:
+            groq_module._shared_provider = previous
+            await client.aclose()
+
+    def test_config_limits_stay_in_sync_with_resource_limits(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            main_env = Path(tmp) / ".env"
+            groq_env = Path(tmp) / "groq.env"
+            main_env.write_text("COOLDOWN_SECONDS=3\n", encoding="utf-8")
+            groq_env.write_text("MAX_INPUT_CHARS=4000\nTIMEOUT_SECONDS=11\n", encoding="utf-8")
+            limits = ResourceLimits.from_env(main_env, groq_env)
+            cfg = GroqConfig.from_env(groq_env)
+            self.assertEqual(cfg.max_input_chars, limits.max_input_chars)
+            self.assertEqual(cfg.timeout_seconds, limits.timeout_seconds)
+
+    async def test_cli_without_key_returns_controlled_error(self) -> None:
+        from contextlib import redirect_stderr
+
+        stderr = io.StringIO()
+        argv = ["providers/groq.py", "întrebare simplă"]
+        old_argv = sys.argv
+        try:
+            sys.argv = argv
+            with redirect_stderr(stderr):
+                code = await groq_module._cli()
+        finally:
+            sys.argv = old_argv
+        self.assertEqual(code, 1)
+        self.assertIn("configurat", stderr.getvalue().lower())
+        self.assertNotIn("Traceback", stderr.getvalue())
 
 
 if __name__ == "__main__":

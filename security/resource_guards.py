@@ -1,7 +1,7 @@
 """Gărzi de resurse pentru v0.0.2 (#3): cooldown, limită input, timeout/rate limit.
 
 Modul pur Python (fără dependențe de rețea), extensibil în v1.0:
-provider-ul Groq (#5) primește ``limits.timeout_seconds`` prin ``httpx.Timeout``.
+provider-ul Groq (#4) primește ``limits.timeout_seconds`` prin ``httpx.Timeout``.
 """
 
 from __future__ import annotations
