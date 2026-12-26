@@ -1,5 +1,11 @@
 # AGENTS.md — reguli de lucru pentru acest repo
 
+## Principiu: Keep it Simple!
+
+- **Se implementează doar dacă este absolut necesar și dacă în prezentul context mai are sens.**
+- Vrem **cât mai puține fișiere și cât mai puțin cod**: înainte de a adăuga un fișier, o funcție sau o dependență, verifică dacă problema e reală și dacă se poate rezolva în codul existent.
+- Refactoarele pur „de curățenie”, fără impact funcțional, nu sunt prioritate; analizează întâi dacă issue-ul mai e valabil și merită implementat.
+
 ## Flux de lucru pe branch-uri
 
 - Lucrăm **doar pe branch-uri**, nu direct pe `main`.
