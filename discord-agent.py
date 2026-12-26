@@ -61,9 +61,12 @@ def build_command_registry(role_text: str, limits: ResourceLimits) -> CommandReg
     register_help(registry, role_text)
     register_check(
         registry,
+        cooldown=cooldown,
         cooldown_seconds=limits.cooldown_seconds,
         max_input_chars=limits.max_input_chars,
         timeout_seconds=limits.timeout_seconds,
+        secrets=secrets,
+        logger=logger,
     )
     return registry
 
@@ -121,7 +124,8 @@ async def main() -> None:
                 return
             async with message.channel.typing():
                 reply = await cmd.handler(content)
-            await message.channel.send(reply, allowed_mentions=discord.AllowedMentions.none())
+            if reply:
+                await message.channel.send(reply, allowed_mentions=discord.AllowedMentions.none())
             return
 
         # ── Mesaj obișnuit → Groq prin dispecer, cu indicator typing ──
