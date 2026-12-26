@@ -58,7 +58,7 @@ def load_role_text() -> str:
 def build_command_registry(role_text: str, limits: ResourceLimits) -> CommandRegistry:
     """Construiește registry-ul de comenzi cu !help și !check."""
     registry = CommandRegistry()
-    register_help(registry, role_text)
+    register_help(registry, role_text, secrets=secrets)
     register_check(
         registry,
         cooldown=cooldown,
