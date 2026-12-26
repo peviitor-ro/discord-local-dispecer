@@ -8,8 +8,8 @@
 
 """Discord Local Dispecer v0.0.2 — punct de intrare.
 
-Securitate: allowlist strict (#1) înainte de orice procesare și redactare
-a secretelor în loguri / mesaje de eroare (#2).
+Securitate: allowlist strict (#1), redactare secrete (#2) și gărzi de resurse
+(cooldown / limită input / timeout & rate limit, #3).
 """
 
 from __future__ import annotations
@@ -26,8 +26,15 @@ from security.allowlist import is_message_allowed, load_allowlist
 from security.redaction import (
     SecretRegistry,
     configure_safe_logging,
-    friendly_error_message,
     redact_exception,
+)
+from security.resource_guards import (
+    Cooldown,
+    ResourceLimits,
+    TRUNCATION_NOTICE,
+    extract_retry_after,
+    safe_error_message,
+    truncate_input,
 )
 
 ROOT_DIR = Path(__file__).resolve().parent
@@ -54,6 +61,8 @@ async def main() -> None:
         raise RuntimeError("DISCORD_TOKEN lipsește din .env")
 
     allowlist = load_allowlist(MAIN_ENV)
+    limits = ResourceLimits.from_env(MAIN_ENV, GROQ_ENV)
+    cooldown = Cooldown(limits.cooldown_seconds)
     intents = discord.Intents.default()
     intents.message_content = True
     client = discord.Client(intents=intents)
@@ -63,13 +72,25 @@ async def main() -> None:
         # ── Guard unic la intrare: tot restul e ignorat silențios ──
         if not is_message_allowed(message, allowlist):
             return
+        # ── Anti-spam: fără call API în timpul cooldown-ului ──
+        if not cooldown.allow():
+            logger.debug("Mesaj ignorat: cooldown activ (fără conținut în log).")
+            return
+
+        content, was_truncated = truncate_input(message.content, limits.max_input_chars)
+        if was_truncated:
+            await message.channel.send(TRUNCATION_NOTICE.format(max_chars=limits.max_input_chars))
+
         try:
             # Bricks următoare: comenzi + provider Groq (#4, #5)
+            # Providerul va folosi `content` și `httpx.Timeout(limits.timeout_seconds)`.
             pass
         except Exception as exc:
             logger.error("Eroare la procesare: %s", redact_exception(exc, secrets))
-            # Pe Discord trimitem doar mesajul prietenos: fără stack trace / eroare brută.
-            await message.channel.send(friendly_error_message())
+            retry_after = extract_retry_after(exc)
+            if retry_after is not None:
+                cooldown.extend(retry_after)
+            await message.channel.send(safe_error_message(exc))
 
     @client.event
     async def on_ready() -> None:

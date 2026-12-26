@@ -49,13 +49,14 @@ După rularea installer-ului:
    DISCORD_TOKEN=
    DISCORD_CHANNEL_ID=
    DISCORD_USER_ID=
+   COOLDOWN_SECONDS=2
    ```
 
    **Fișier:** `providers/groq.env`
    ```env
    GROQ_API_KEY=
    GROQ_MODEL="llama-3.3-70b-versatile"
-   MAX_INPUT_CHARS=24000
+   MAX_INPUT_CHARS=8000
    MAX_OUTPUT_TOKENS=4096
    TIMEOUT_SECONDS=25
    ```
@@ -66,6 +67,16 @@ După rularea installer-ului:
 3. Activează serviciul `systemd` folosind comenzile afișate la finalul instalării.
 
 > Notă: până completezi configurarea, `tests/check_config.py` va raporta cheile lipsă (comportament normal).
+
+### 🛡️ Gărzi de resurse (anti-spam & stabilitate)
+
+| Variabilă | Fișier | Default | Rol |
+| --- | --- | --- | --- |
+| `COOLDOWN_SECONDS` | `.env` | `2` | Interval minim între mesajele acceptate (ceas monotonic); mesajele din această fereastră sunt ignorate, fără apel API. |
+| `MAX_INPUT_CHARS` | `providers/groq.env` | `8000` | Limită de input; mesajele mai lungi sunt tăiate automat, cu avertisment scurt pe Discord. Valori peste `8000` pot depăși contextul modelelor gratuite Groq. |
+| `TIMEOUT_SECONDS` | `providers/groq.env` | `25` | Timeout ferm pentru apelul HTTP către Groq; la expirare sau HTTP 429 (rate limit), botul răspunde controlat și rămâne funcțional. |
+
+`tests/check_config.py` validează aceste valori și folosește defaulturile sigure de mai sus când lipsesc (cu avertisment). Pentru HTTP 429, timpul din header-ul `retry-after` este folosit intern pentru a prelungi cooldown-ul, fără a fi afișat pe Discord.
 
 ---
 
