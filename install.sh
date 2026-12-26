@@ -433,9 +433,9 @@ touch "$PROJECT_DIR/tests/__init__.py"
 mkdir -p "$PROJECT_DIR/security"
 touch "$PROJECT_DIR/security/__init__.py"
 
-# Modulul security/ (allowlist, env, redaction) este sursa de adevăr din repo.
-# install.sh nu îl suprascrie; verificăm doar prezența pe instalări incomplete.
-for required in security/env.py security/allowlist.py security/redaction.py; do
+# Modulele security/ și providers/groq.py sunt sursa de adevăr din repo.
+# install.sh nu le suprascrie; verificăm doar prezența pe instalări incomplete.
+for required in security/env.py security/allowlist.py security/redaction.py security/resource_guards.py providers/groq.py; do
     if [ ! -f "$PROJECT_DIR/$required" ]; then
         echo "⚠️  Lipsă: $required (repo incomplet). Re-clonează repository-ul sau restaurează fișierul."
     fi
@@ -729,6 +729,7 @@ sed -e "s|__SERVICE_NAME__|$SERVICE_NAME|g" \
 echo "🐍 Pregătire mediu Python..."
 "$UV_BIN" sync --script "$PROJECT_DIR/tests/check_config.py" 2>&1 | redact_stream
 "$UV_BIN" sync --script "$PROJECT_DIR/discord-agent.py" 2>&1 | redact_stream
+"$UV_BIN" sync --script "$PROJECT_DIR/providers/groq.py" 2>&1 | redact_stream
 
 echo ""
 echo "🔍 Verificare configurare:"

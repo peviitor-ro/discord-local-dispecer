@@ -3,6 +3,7 @@
 # dependencies = [
 #     "discord.py",
 #     "python-dotenv",
+#     "httpx",
 # ]
 # ///
 
