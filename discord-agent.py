@@ -25,7 +25,7 @@ import discord
 from dotenv import dotenv_values
 
 from commands.check import register as register_check
-from commands.dispatch import dispatch_message
+from commands.dispatch import dispatch_message, split_for_discord
 from commands.help import register as register_help
 from commands.registry import Command, CommandRegistry
 from providers.groq import ProviderResponse, close_client, generate as groq_generate
@@ -106,6 +106,18 @@ class AgentHandler:
     async def on_ready(self) -> None:
         self.logger.info("Agent pornit cu allowlist activ (canal + utilizator).")
 
+    async def _send_replies(self, channel, replies) -> None:
+        """Trimite răspunsuri paginate, rezistente la erori de send individuale (#35)."""
+        for reply in replies:
+            for chunk in split_for_discord(reply):
+                try:
+                    await channel.send(chunk, allowed_mentions=_none_mentions())
+                except Exception as exc:
+                    self.logger.error(
+                        "Eroare la trimiterea răspunsului pe Discord: %s",
+                        redact_exception(exc, self.secrets),
+                    )
+
     async def on_message(self, message: discord.Message) -> None:
         # ── Guard unic la intrare: tot restul e ignorat silențios ──
         if not is_message_allowed(message, self.allowlist):
@@ -116,9 +128,9 @@ class AgentHandler:
         # ── Mesaje goale / doar atașamente → mesaj politicos text-only ──
         if not content.strip():
             if message.attachments:
-                await message.channel.send(
-                    "⚠️ În v0.0.2 suportul e text-only: atașamentele nu sunt procesate.",
-                    allowed_mentions=_none_mentions(),
+                await self._send_replies(
+                    message.channel,
+                    ("⚠️ În v0.0.2 suportul e text-only: atașamentele nu sunt procesate.",),
                 )
             return
 
@@ -127,22 +139,19 @@ class AgentHandler:
             parts = content[1:].split(None, 1)
             cmd = self.registry.get(parts[0].lower())
             if cmd is None:
-                await message.channel.send(
-                    f"⚠️ Comandă necunoscută: `!{parts[0]}`. Folosește `!help`.",
-                    allowed_mentions=_none_mentions(),
+                await self._send_replies(
+                    message.channel,
+                    (f"⚠️ Comandă necunoscută: `!{parts[0]}`. Folosește `!help`.",),
                 )
                 return
             async with message.channel.typing():
                 try:
                     reply = await cmd.handler(content)
                     if reply:
-                        await message.channel.send(reply, allowed_mentions=_none_mentions())
+                        await self._send_replies(message.channel, (reply,))
                 except Exception as exc:
                     self.logger.error("Eroare handler comandă: %s", redact_exception(exc, self.secrets))
-                    await message.channel.send(
-                        friendly_error_message(),
-                        allowed_mentions=_none_mentions(),
-                    )
+                    await self._send_replies(message.channel, (friendly_error_message(),))
             return
 
         # ── Mesaj obișnuit → Groq prin dispecer, cu indicator typing ──
@@ -157,8 +166,7 @@ class AgentHandler:
             )
             if result.cooldown_extend is not None:
                 self.cooldown.extend(result.cooldown_extend)
-        for reply in result.replies:
-            await message.channel.send(reply, allowed_mentions=_none_mentions())
+        await self._send_replies(message.channel, result.replies)
 
 
 def build_client(
