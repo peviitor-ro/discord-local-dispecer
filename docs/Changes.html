@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="ro">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Discord Bridge — Release Notes</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; line-height: 1.6; max-width: 920px; margin: 2rem auto; padding: 0 1.25rem; }
+    h1, h2, h3 { line-height: 1.25; }
+    h2 { margin-top: 2.5rem; border-bottom: 1px solid #8886; padding-bottom: .3rem; }
+    h3 { margin-top: 1.75rem; }
+    code, pre { background: #8882; padding: .1rem .35rem; border-radius: 4px; }
+    table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
+    th, td { border: 1px solid #8886; padding: .5rem .7rem; text-align: left; vertical-align: top; }
+    th { background: #8882; }
+    .note, .known { border-left: 4px solid #d97706; padding: .6rem 1rem; background: #d9770618; }
+    .known { border-left-color: #dc2626; background: #dc262618; }
+    a { text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    footer { margin-top: 3rem; font-size: .9rem; opacity: .8; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🤖 Discord Bridge — Release Notes</h1>
+    <p>Istoricul versiunilor: funcționalități implementate, issues rezolvate și issues cunoscute. Legăturile duc la
+      <a href="https://github.com/peviitor-ro/discord-local-dispecer/issues">GitHub Issues</a>.</p>
+  </header>
+
+  <main>
+    <section id="v0.0.2">
+      <h2>v0.0.2 — Core MVP &amp; Security-First (Groq-only)</h2>
+      <p class="note"><strong>Status:</strong> codul este pe <code>main</code>. Tag-ul și Release-ul GitHub <code>v0.0.2</code>
+        se publică după validarea manuală a instalării pe Raspberry Pi și a răspunsurilor GroqCloud cu chei reale.</p>
+
+      <h3>Features implemented</h3>
+      <ul>
+        <li><strong>Allowlist strict Discord</strong> — doar mesaje non-bot de la <code>DISCORD_USER_ID</code> în
+          <code>DISCORD_CHANNEL_ID</code>, fără DM-uri; tot restul e ignorat silențios (<a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/1">#1</a>).</li>
+        <li><strong>Redactare secrete &amp; logging sigur</strong> — valorile exacte din <code>.env</code> /
+          <code>providers/groq.env</code> plus pattern-uri generice, mesaje prietenoase fără stack trace (<a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/2">#2</a>).</li>
+        <li><strong>Gărzi de resurse</strong> — <code>COOLDOWN_SECONDS</code> (ceas monotonic),
+          <code>MAX_INPUT_CHARS</code> cu trunchiere și avertisment, <code>TIMEOUT_SECONDS</code> ferm și tratare HTTP 429
+          cu <code>retry-after</code> (<a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/3">#3</a>).</li>
+        <li><strong>Provider Groq async</strong> — <code>providers/groq.py</code> cu <code>httpx</code>, system prompt din
+          <code>rol_agent.info</code>, <code>GROQ_MODEL</code> configurabil și <code>ProviderResponse</code> normalizat (<a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/4">#4</a>).</li>
+        <li><strong>Agent Discord MVP + comenzi</strong> — <code>AgentHandler</code> testabil, indicator <code>typing</code>,
+          paginare <code>&lt; 2000</code> caractere, răspuns politicos pentru mesaje goale/atașamente (text-only),
+          <code>!help</code> și <code>!check</code> (status Groq, latență, model, gărzi active) (<a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/5">#5</a>).</li>
+        <li><strong>Installer, systemd hardening, config &amp; docs</strong> — <code>install.sh</code> idempotent cu
+          <code>uv</code>, fișiere <code>*.env.example</code>, validator <code>tests/check_config.py</code>, unitate systemd
+          cu <code>NoNewPrivileges</code> / <code>ProtectSystem=strict</code> / <code>PrivateTmp</code> (<a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/6">#6</a>).</li>
+        <li><strong>Setup ghidat secret-safe</strong> — TTY obligatoriu, <code>read -rs</code>, <code>chmod 600</code>,
+          fără secrete în argv/log/output (<a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/7">#7</a>).</li>
+        <li><strong><code>install.sh --renew</code></strong> — reconfigurare sigură a tuturor variabilelor, ENTER păstrează
+          valoarea veche, fără afișarea acesteia (<a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/8">#8</a>).</li>
+        <li><strong><code>install.sh --version &lt;tag|latest&gt;</code></strong> — selector de versiune cu clean slate
+          (păstrează doar <code>.git</code>), confirmare explicită / <code>--yes</code> (<a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/9">#9</a>).</li>
+        <li><strong>Sursă unică de adevăr pentru limite</strong> — <code>security/config.py</code> partajat de runtime și
+          validator; defaulturi/minime identice (<a href="https://github.com/peviitor-ro/discord-local-dispecer/pull/44">PR #44</a>).</li>
+      </ul>
+
+      <h3>Issues Fixed</h3>
+      <table>
+        <thead><tr><th>Issue</th><th>Rezolvare</th></tr></thead>
+        <tbody>
+          <tr><td><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/19">#19</a></td><td>Code Review pentru v0.0.2 — verdict, issue-uri de îmbunătățire, închidere review</td></tr>
+          <tr><td><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/23">#23</a></td><td><code>!check</code> trece prin cooldown, trunchiere, redacție și paginare</td></tr>
+          <tr><td><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/24">#24</a></td><td><code>!help</code> redactează <code>rol_agent.info</code> înainte de trimitere</td></tr>
+          <tr><td><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/25">#25</a></td><td><code>on_message</code> prinde excepțiile handler-elor și trimite mesaj prietenos</td></tr>
+          <tr><td><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/26">#26</a></td><td>Logica agentului extrasă în <code>AgentHandler</code> testabil</td></tr>
+          <tr><td><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/27">#27</a></td><td>Eliminat stub-ul deprecat <code>discord-agent.py</code> din <code>install.sh</code></td></tr>
+          <tr><td><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/34">#34</a></td><td>Centralizarea limitelor de configurare în <code>security/config.py</code> + teste anti-drift</td></tr>
+        </tbody>
+      </table>
+      <p>Duplicate închise: <a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/38">#38</a> → #42,
+        <a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/41">#41</a> → #43.</p>
+
+      <h3>Known Issues</h3>
+      <p class="known"><strong>Următorul release: v0.0.3.</strong> Issue-urile de mai jos rămân <strong>deschise</strong>,
+        nu sunt incluse în <code>v0.0.2</code> și sunt etichetate cu milestone-ul <code>v0.0.3</code> pentru a fi tratate cu
+        prioritate în următorul release (<strong>next release</strong>), care va conține aceste fixuri.</p>
+      <table>
+        <thead><tr><th>Issue</th><th>Summary</th><th>Milestone</th></tr></thead>
+        <tbody>
+          <tr><td><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/35">#35</a></td><td>Trimiterea răspunsurilor pe Discord nu e rezistentă la erori și răspunsurile de comenzi nu sunt paginate</td><td><code>v0.0.3</code></td></tr>
+          <tr><td><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/36">#36</a></td><td><code>Cooldown.extend()</code> pornește de la ultima aprobare, nu de la acum</td><td><code>v0.0.3</code></td></tr>
+          <tr><td><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/37">#37</a></td><td><code>!check</code> nu folosește <code>dispatch_message</code> și dupliquează gărzile</td><td><code>v0.0.3</code></td></tr>
+          <tr><td><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/39">#39</a></td><td>README încă descrie v0.0.1 / stub, nu comportamentul real din v0.0.2</td><td><code>v0.0.3</code></td></tr>
+          <tr><td><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/40">#40</a></td><td><code>SecretRegistry</code> încarcă doar 2 chei exacte din <code>.env</code> / <code>groq.env</code></td><td><code>v0.0.3</code></td></tr>
+          <tr><td><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/42">#42</a></td><td>Lipsă CI pentru teste, <code>bash -n install.sh</code> și smoke-test al installerului</td><td><code>v0.0.3</code></td></tr>
+          <tr><td><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/43">#43</a></td><td><code>install.sh --version</code> nu regenerează structura pentru tag-uri non-latest</td><td><code>v0.0.3</code></td></tr>
+        </tbody>
+      </table>
+      <p><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/28">#28</a> (crearea Release-ului GitHub v0.0.2)
+        rămâne legat de publicarea acestei versiuni, nu de v0.0.3.</p>
+
+      <h3>Verificări</h3>
+      <ul>
+        <li><code>uv run python -m unittest discover -s tests -p 'test_*.py'</code> → 83 teste PASS</li>
+        <li><code>bash -n install.sh</code> → OK; smoke <code>./install.sh --non-interactive</code> în director temporar → OK</li>
+        <li>În așteptare: instalare manuală pe Raspberry Pi și test cu chei reale Discord/GroqCloud înainte de tag</li>
+      </ul>
+      <p>Limitele versiunii: doar text, un singur canal și un singur utilizator, Groq-only;
+        defaulturi <code>COOLDOWN_SECONDS=2</code>, <code>MAX_INPUT_CHARS=8000</code>, <code>TIMEOUT_SECONDS=25</code>.</p>
+    </section>
+
+    <section id="v0.0.1">
+      <h2>v0.0.1 — Bootstrap</h2>
+      <h3>Features implemented</h3>
+      <ul>
+        <li>Bootstrap minim: <code>install.sh</code>, <code>README.md</code>, <code>LICENSE</code>; bază pentru
+          <code>install.sh --version v0.0.1</code> (clean slate la exact aceste 3 fișiere).</li>
+      </ul>
+      <h3>Issues Fixed</h3>
+      <p>Niciun issue de cod rezolvat în această versiune (versiunea inițială).</p>
+      <h3>Known Issues</h3>
+      <p>Istoricul defectelor v0.0.1 este acoperit de îmbunătățirile livrate în v0.0.2; nu mai sunt issue-uri deschise
+        asociate acestei versiuni.</p>
+    </section>
+  </main>
+
+  <footer>Document generat pentru <a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/21">#21</a> —
+    sursa de adevăr pentru funcționalități și limite rămâne codul din repository.</footer>
+</body>
+</html>
