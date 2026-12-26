@@ -11,6 +11,7 @@ from commands.check import register as register_check
 from commands.help import register as register_help
 from commands.registry import Command, CommandRegistry
 from providers.groq import ProviderResponse
+from security.redaction import REDACTED, SecretRegistry
 
 FAKE_KEY = "gsk_FAKEKEY123456789012345678901234567890"
 FAKE_TOKEN = "AAAAAAAAAAAAAAAAAAAAAAAAAA.BBBBBB.CCCCCCCCCCCCCCCCCCCCCCCCCCC"
@@ -48,9 +49,10 @@ class HelpCommandTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
         self.registry = CommandRegistry()
         self.role_text = "Ești un asistent tehnic."
+        self.secrets = SecretRegistry([FAKE_KEY, FAKE_TOKEN])
 
     async def test_help_lists_commands_and_role(self) -> None:
-        register_help(self.registry, self.role_text)
+        register_help(self.registry, self.role_text, secrets=self.secrets)
         cmd = self.registry.get("help")
         self.assertIsNotNone(cmd)
         reply = await cmd.handler("!help")
@@ -58,6 +60,15 @@ class HelpCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(self.role_text, reply)
         self.assertIn("🤖 **Comenzi active:**", reply)
         self.assertIn("📋 **Rol agent:**", reply)
+
+    async def test_help_redacts_secret_in_role_text(self) -> None:
+        role_with_secret = f"Asistent cu cheie {FAKE_KEY}"
+        register_help(self.registry, role_with_secret, secrets=self.secrets)
+        cmd = self.registry.get("help")
+        self.assertIsNotNone(cmd)
+        reply = await cmd.handler("!help")
+        self.assertNotIn(FAKE_KEY, reply)
+        self.assertIn(REDACTED, reply)
 
 
 class CheckCommandTests(unittest.IsolatedAsyncioTestCase):
