@@ -39,6 +39,13 @@ class InstallScriptTests(unittest.TestCase):
         self.assertNotIn('cat << \'INNER\' > "$PROJECT_DIR/discord-agent.py"', content)
         self.assertNotIn("următoarele brick-uri", content)
 
+    def test_install_script_starts_systemd_only_in_interactive_mode(self) -> None:
+        content = INSTALL_SH.read_text(encoding="utf-8")
+        self.assertIn('sudo systemctl enable --now "$SERVICE_NAME"', content)
+        self.assertIn('if [ "$INTERACTIVE" -eq 1 ]; then', content)
+        # Modul non-interactiv (smoke-test/CI) nu atinge systemd-ul sistemului.
+        self.assertIn('echo "   Sau activează manual:"', content)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -64,7 +64,7 @@ După rularea installer-ului:
    > Completează doar valorile tale locale în aceste fișiere. Nu le publica în Git (`.env` și `*.env` sunt ignorate; în repo rămân doar `*.env.example`).
 
 2. Validează configurarea: `uv run tests/check_config.py`
-3. Activează serviciul `systemd` folosind comenzile afișate la finalul instalării.
+3. Installerul instalează și pornește automat serviciul `systemd` la final (în terminal real, cere `sudo`). Verifici cu `sudo systemctl status discord-bridge` și `sudo journalctl -u discord-bridge -f`.
 
 > Notă: până completezi configurarea, `tests/check_config.py` va raporta cheile lipsă (comportament normal).
 
@@ -118,7 +118,7 @@ Rezultat: botul nu vede și nu poate scrie în niciun alt canal din server. În 
 
 Cu **Settings → Advanced → Developer Mode ON**: click dreapta pe canal → **Copy Channel ID** (`DISCORD_CHANNEL_ID`) și click dreapta pe propriul avatar → **Copy User ID** (`DISCORD_USER_ID`).
 
-După configurare, pornește serviciul (`sudo systemctl enable --now discord-bridge`) și trimite un mesaj în canalul permis, apoi `!help` / `!check`.
+După configurare, rulează `./install.sh` într-un terminal real: installerul pornește automat serviciul `systemd` (`sudo systemctl enable --now discord-bridge`). Apoi trimite un mesaj în canalul permis, urmat de `!help` / `!check`.
 
 ---
 
