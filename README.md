@@ -80,6 +80,48 @@ După rularea installer-ului:
 
 ---
 
+## 💬 Discord — setări (permisiuni minime, doar pe canal)
+
+Botul **nu primește niciun privilegiu la nivel de server**. Permisiunile i se acordă **exclusiv pe canalul din `DISCORD_CHANNEL_ID`**.
+
+### 1. Invită botul fără permisiuni pe server
+
+În **Discord Developer Portal → OAuth2 → URL Generator**:
+* **Scopes:** bifezi doar `bot` (nu `applications.commands` — nu există slash commands).
+* **Bot Permissions:** lași **toate debifate** (linkul va avea `permissions=0`).
+
+Link echivalent (înlocuiești `<APPLICATION_ID>` cu **Application ID** din pagina aplicației, nu ID-ul botului):
+
+```
+https://discord.com/oauth2/authorize?client_id=<APPLICATION_ID>&scope=bot&permissions=0
+```
+
+Discord va afișa un avertisment că botul nu are permisiuni — este exact ce dorim.
+
+### 2. Acordă permisiuni DOAR pe canalul permis
+
+1. Click dreapta pe canalul din `DISCORD_CHANNEL_ID` → **Edit Channel → Permissions** (*Editare canal → Permisiuni canal*).
+2. La **Roles / Members**, adaugă **rolul botului** (Discord îl creează automat la invitare cu numele botului) sau selectează direct membrul botului.
+3. Setează **doar** aceste 3 permisiuni pe ✅ **Allow**:
+   * **View Channel** (*Vizualizare canal*) — să primească mesajele;
+   * **Send Messages** (*Trimite mesaje*) — răspunsurile și indicatorul `typing...`;
+   * **Read Message History** (*Citește istoricul mesajelor*) — recomandat.
+4. Restul lasă **neutral** (sau ❌ Deny) și apasă **Save**. Nu bifa **Administrator**, **Manage Messages**, **Mention @everyone**, **Embed Links** sau **Attachments** — botul trimite doar text simplu, fără mențiuni.
+
+Rezultat: botul nu vede și nu poate scrie în niciun alt canal din server. În plus, codul aplică allowlist strict: răspunde doar la mesajele lui `DISCORD_USER_ID` din `DISCORD_CHANNEL_ID`, iar restul sunt ignorate silențios.
+
+### 3. Activează `Message Content Intent` (obligatoriu, nu e permisiune OAuth2)
+
+În **Discord Developer Portal → Bot → Privileged Gateway Intents**, activează **`Message Content Intent`** (**ON**). Fără această setare, botul nu poate citi conținutul mesajelor, deci `!help`, `!check` și răspunsurile către Groq nu vor funcționa.
+
+### ID-uri necesare în `.env`
+
+Cu **Settings → Advanced → Developer Mode ON**: click dreapta pe canal → **Copy Channel ID** (`DISCORD_CHANNEL_ID`) și click dreapta pe propriul avatar → **Copy User ID** (`DISCORD_USER_ID`).
+
+După configurare, pornește serviciul (`sudo systemctl enable --now discord-bridge`) și trimite un mesaj în canalul permis, apoi `!help` / `!check`.
+
+---
+
 ## 📄 Licență
 
 Distribuit sub licența **MIT**. Vezi fișierul `LICENSE`.
