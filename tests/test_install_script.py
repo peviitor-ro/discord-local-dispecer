@@ -422,9 +422,78 @@ class InstallScriptTests(unittest.TestCase):
 
     def test_installer_restarts_service_after_upgrade(self) -> None:
         # #95: enable --now nu repornește un serviciu deja activ; upgrade-ul
-        # trebuie să încarce codul nou fără reboot manual.
+        # trebuie să repornească procesul pe codul de pe disc (adus în prealabil cu git pull) (#210).
         content = INSTALL_SH.read_text(encoding="utf-8")
         self.assertIn('&& sudo systemctl restart "$SERVICE_NAME"; then', content)
+
+    def test_upgrade_messages_state_current_folder_and_git_commit(self) -> None:
+        # #210: installerul nu are voie să spună „cu codul nou” și nici să lase impresia că face git pull.
+        installer = INSTALL_SH.read_text(encoding="utf-8")
+        self.assertNotIn("cu codul nou", installer)
+        self.assertIn("--upgrade nu descarcă cod de pe GitHub", installer)
+        self.assertIn("git switch main && git pull --ff-only", installer)
+
+        marker = '        && sudo systemctl restart "$SERVICE_NAME"; then\n'
+        # Extragem doar partea dintre `then` și `echo "   Status:` (fără liniile Status/Loguri).
+        snippet = installer.split(marker, 1)[1].split('        echo "   Status:', 1)[0]
+
+        git_env = {
+            "PATH": "/usr/bin:/bin",
+            "GIT_AUTHOR_NAME": "t",
+            "GIT_AUTHOR_EMAIL": "t@t",
+            "GIT_COMMITTER_NAME": "t",
+            "GIT_COMMITTER_EMAIL": "t@t",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            git_dir = Path(tmp) / "repo"
+            non_git_dir = Path(tmp) / "plain"
+            git_dir.mkdir()
+            non_git_dir.mkdir()
+            subprocess.run(["git", "init", "-q", "-b", "main", str(git_dir)], env=git_env, check=True)
+            subprocess.run(
+                ["git", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "init"],
+                cwd=git_dir, env=git_env, check=True,
+            )
+            short_sha = subprocess.run(
+                ["git", "rev-parse", "--short", "HEAD"], cwd=git_dir, env=git_env,
+                capture_output=True, text=True, check=True,
+            ).stdout.strip()
+
+            cases = (
+                (1, git_dir, ["a fost repornit cu fișierele din folderul curent", f"Git: branch main · commit {short_sha}", "nu descarcă cod de pe GitHub", "git switch main && git pull --ff-only"]),
+                (1, non_git_dir, ["a fost repornit cu fișierele din folderul curent", "nu descarcă cod de pe GitHub"]),
+                (0, git_dir, ["pornit cu fișierele din folderul curent", f"Git: branch main · commit {short_sha}"]),
+            )
+            for upgrade_flag, work, expected_parts in cases:
+                with self.subTest(upgrade=upgrade_flag, cwd=str(work)):
+                    r = subprocess.run(
+                        ["bash", "-c", f'set -euo pipefail\nPROJECT_DIR="{work}"\nSERVICE_NAME="test-bridge"\nUPGRADE={upgrade_flag}\n' + snippet],
+                        cwd=work, env=git_env, capture_output=True, text=True, check=False,
+                    )
+                    self.assertEqual(r.returncode, 0, r.stderr)
+                    for part in expected_parts:
+                        self.assertIn(part, r.stdout)
+                    self.assertNotIn("cu codul nou", r.stdout)
+                    if upgrade_flag == 0:
+                        self.assertNotIn("nu descarcă cod de pe GitHub", r.stdout)
+                    if work == non_git_dir:
+                        self.assertNotIn("Git: branch", r.stdout)
+
+            work = non_git_dir / "cli"
+            work.mkdir()
+            shutil.copy2(INSTALL_SH, work / "install.sh")
+            help_res = subprocess.run(
+                ["bash", str(work / "install.sh"), "--help"],
+                cwd=work, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10, check=False,
+            )
+            self.assertEqual(help_res.returncode, 0)
+            self.assertIn("upgrade: păstrează toate cheile", help_res.stdout)
+            self.assertIn("NU face git pull", help_res.stdout)
+            self.assertIn("git switch main && git pull --ff-only", help_res.stdout)
+
+            readme = (ROOT_DIR / "README.md").read_text(encoding="utf-8")
+            self.assertIn("**Ordinea contează (#210):**", readme)
+            self.assertIn("git switch main\ngit pull --ff-only\nchmod +x install.sh\n./install.sh --upgrade", readme)
 
     def test_installer_banner_reads_version_from_pyproject_toml(self) -> None:
         # #209: bannerul nu are versiune hardcodată; citește pyproject.toml cu fallback neutru.

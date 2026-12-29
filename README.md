@@ -217,8 +217,11 @@ Comenzile pot fi scrise direct (`!check`) sau prefixate cu mențiunea botului (`
 
 Procedura de upgrade este identică pentru orice versiune anterioară (ex. `v0.0.2` sau `v0.0.3`): cheile din `.env` și `providers/*.env` sunt păstrate, iar pentru `rol_agent.info` de pe instalările vechi (urmărit de Git) urmează blocul de migrare de mai jos.
 
+**Ordinea contează (#210):** `./install.sh --upgrade` **nu descarcă cod de pe GitHub și nu face `git pull`** — configurează și repornește serviciul cu fișierele aflate **deja pe disc în folderul curent**. La final, installerul afișează explicit folderul, branch-ul și commit-ul cu care a repornit serviciul și reamintește că pentru cod nou trebuie făcut `git pull`. De aceea mai întâi aduci codul cu Git (`git switch main` → `git pull --ff-only`; dacă pe instalarea ta veche `rol_agent.info` este încă urmărit de Git, rulează în locul simplului `git pull --ff-only` **blocul de migrare de mai jos**, care face singur `git pull --ff-only` și îți păstrează rolul), apoi pornești installerul:
+
 ```bash
-git pull
+git switch main
+git pull --ff-only
 chmod +x install.sh
 ./install.sh --upgrade
 ```
@@ -252,10 +255,11 @@ rm -f "$ROLE_BACKUP"
 Acest bloc exact este rulat și verificat de testele automate (`tests/test_install_script.py`) pe un repo Git simulat cu `rol_agent.info` personalizat. Folosește `mktemp` (nume temporar unic, fără coliziuni între instanțe), nu șterge nimic din folderul tău și șterge backupul temporar la final. Dacă vezi mesajul `❌ git pull a eșuat`, codul **nu** s-a actualizat, dar rolul tău a fost restaurat intact — rezolvă eroarea afișată de Git și re-rulează blocul. După ce blocul termină fără eroare, rulează `./install.sh --upgrade`.
 
 `--upgrade` (necesită TTY real):
+* **nu descarcă cod nou de pe GitHub** (nu conține `git fetch`, `git switch` sau `git pull`); lucrează exclusiv cu fișierele deja prezente în folderul curent și afișează la final branch-ul și commit-ul Git repornit;
 * **păstrează intacte** `.env`, `providers/groq.env` și `rol_agent.info` (token Discord, ID-uri, `GROQ_API_KEY`, `GROQ_MODEL`, cooldown, rol personalizat);
-* generează doar **fișierele lipsă** (în particular `providers/openrouter.env.example`, `providers/openrouter.env` și `deploy/<nume>.service`), fără să le suprascrie pe cele existente;
+* creează **fișierele de configurare lipsă** (`providers/openrouter.env` dacă lipsește etc.) fără să le suprascrie pe cele existente și regenerează unit-ul local `deploy/<nume>.service` din șablon (cu permisiuni `0644`);
 * **întreabă doar `OPENROUTER_API_KEY`** (fără s-o afișeze); ENTER o lasă goală, iar botul continuă să folosească Groq;
-* revalidează configurarea, rulează testele unitare și reinstalează/activează unitatea `systemd`; dacă serviciul era deja pornit cu o versiune anterioară, îl repornește cu `sudo systemctl restart <nume-serviciu>`.
+* revalidează configurarea, rulează testele unitare și reinstalează unitatea `systemd` cu `sudo install -m 644`; dacă serviciul era deja pornit, îl repornește cu `sudo systemctl restart <nume-serviciu>`.
 
 Notă istorică de compatibilitate: o instalare mai veche (ex. `v0.0.2`) cu doar `GROQ_API_KEY` rămâne validă (validatorul cere cel puțin un provider). Nu folosi `--version` pentru upgrade: acela e **distructiv**.
 

@@ -102,7 +102,9 @@ while [ $# -gt 0 ]; do
             echo "  --renew            reîntreabă toate valorile (inclusiv rolul agentului); ENTER = păstrează cea veche"
             echo "                     (alias: --reconfigure; necesită terminal real / TTY)"
             echo "  --upgrade          upgrade: păstrează toate cheile, adaugă fișierele lipsă"
-            echo "                     și întreabă doar OPENROUTER_API_KEY (necesită TTY)"
+            echo "                     și întreabă doar OPENROUTER_API_KEY (necesită TTY)."
+            echo "                     NU face git pull (nu aduce cod nou de pe GitHub); pentru cod nou:"
+            echo "                     rulează mai întâi git switch main && git pull --ff-only"
             echo "  --non-interactive  nu cere secrete, generează doar structura și șabloanele"
             echo "  --version          schimbă versiunea bootstrap-ului (clean slate, distructiv)"
             echo "                     necesită TTY real sau --yes; incompatibil cu --renew / --upgrade;"
@@ -833,7 +835,23 @@ if [ "$INTERACTIVE" -eq 1 ]; then
         && sudo systemctl daemon-reload \
         && sudo systemctl enable --now "$SERVICE_NAME" \
         && sudo systemctl restart "$SERVICE_NAME"; then
-        echo "✅ Serviciul $SERVICE_NAME este activat, repornit cu codul nou și pornit."
+        # #210: --upgrade nu descarcă cod din Git; spunem exact cu ce fișiere (și ce commit) am repornit.
+        if [ "$UPGRADE" -eq 1 ]; then
+            echo "✅ Serviciul $SERVICE_NAME a fost repornit cu fișierele din folderul curent."
+        else
+            echo "✅ Serviciul $SERVICE_NAME este activat, pornit cu fișierele din folderul curent."
+        fi
+        if git -C "$PROJECT_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+            GIT_BRANCH="$(git -C "$PROJECT_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "necunoscut")"
+            [ "$GIT_BRANCH" != "HEAD" ] || GIT_BRANCH="detached HEAD"
+            GIT_COMMIT="$(git -C "$PROJECT_DIR" rev-parse --short HEAD 2>/dev/null || echo "necunoscut")"
+            echo "   Git: branch $GIT_BRANCH · commit $GIT_COMMIT"
+            unset GIT_BRANCH GIT_COMMIT
+        fi
+        if [ "$UPGRADE" -eq 1 ]; then
+            echo "   ℹ️  --upgrade nu descarcă cod de pe GitHub și nu face git pull."
+            echo "      Pentru ultimul cod: git switch main && git pull --ff-only, apoi ./install.sh --upgrade."
+        fi
         echo "   Status:   sudo systemctl status $SERVICE_NAME"
         echo "   Loguri:   sudo journalctl -u $SERVICE_NAME -f"
     else
@@ -848,6 +866,8 @@ else
     echo "   1. Rulează ./install.sh într-un terminal real pentru configurare ghidată"
     echo "      (sau ./install.sh --renew / --upgrade pentru a re-intreba valorile; fără LLM/AI),"
     echo "      care instalează și pornește automat serviciul systemd."
+    echo "      Notă: --upgrade NU face git pull. Pentru cod nou de pe GitHub, rulează înainte:"
+    echo "      git switch main && git pull --ff-only, apoi ./install.sh --upgrade"
     echo "   2. Validează: uv run tests/check_config.py"
     echo "   Sau activează manual:"
     echo "      sudo install -m 644 $SERVICE_FILE /etc/systemd/system/"
