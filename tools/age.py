@@ -74,8 +74,10 @@ def validate_recipient(recipient: str) -> str:
 
 
 def _prepare_file(path: Path) -> None:
+    created = not path.parent.exists()
     path.parent.mkdir(parents=True, exist_ok=True)
-    os.chmod(path.parent, 0o700)
+    if created:
+        os.chmod(path.parent, 0o700)
 
 
 def _secrets(reg: SecretRegistry | None) -> SecretRegistry:
@@ -212,8 +214,10 @@ async def decrypt(
     """Decriptează într-un fișier (0600); plaintextul nu ajunge la stdout."""
     identity = safe_path(raw_identity)
     out = safe_path(raw_out)
-    _prepare_file(out)
+    if not identity.is_file():
+        raise AgeError("Fișierul de identitate nu există.")
     tmp = out.with_name(f".{out.name}.tmp")
+    _prepare_file(out)
     tmp.unlink(missing_ok=True)
     result = await run_argv(
         decrypt_args(identity, tmp), stdin=ciphertext, secrets=secrets
