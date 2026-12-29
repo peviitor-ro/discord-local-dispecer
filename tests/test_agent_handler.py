@@ -250,6 +250,18 @@ class AgentHandlerTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(FAKE_KEY, self.stream.getvalue())
         self.assertNotIn("Traceback", self.stream.getvalue())
 
+    async def test_command_reply_is_redacted_at_egress(self) -> None:
+        # #135: garda unică de egres redactează și răspunsurile comenzilor.
+        async def leaking_reply(content: str) -> str:
+            return f"key={FAKE_KEY}"
+
+        self.registry.register(Command(name="scurgeri", handler=leaking_reply, description="test"))
+        handler = self._handler()
+        message = make_message("!scurgeri")
+
+        await handler.on_message(message)
+        self.assertEqual(message.channel.sent, [f"key={REDACTED}"])
+
 
 class MentionFilterTests(unittest.IsolatedAsyncioTestCase):
     """#78: răspunde doar la @bot, @everyone/@here sau fără mențiuni."""

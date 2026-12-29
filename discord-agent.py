@@ -146,11 +146,11 @@ class AgentHandler:
         self.logger.info("Agent pornit cu allowlist activ (canal + utilizator).")
 
     async def _send_replies(self, channel, replies) -> None:
-        """Trimite răspunsuri paginate, rezistente la erori de send individuale (#35)."""
+        """Trimite răspunsuri paginate și redactate, rezistente la erori de send (#35, #135)."""
         for reply in replies:
             for chunk in split_for_discord(reply):
                 try:
-                    await channel.send(chunk, allowed_mentions=_none_mentions())
+                    await channel.send(self.secrets.redact(chunk), allowed_mentions=_none_mentions())
                 except Exception as exc:
                     self.logger.error(
                         "Eroare la trimiterea răspunsului pe Discord: %s",
