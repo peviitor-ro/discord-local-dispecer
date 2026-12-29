@@ -712,6 +712,7 @@ fi
 SERVICE_TEMPLATE="$PROJECT_DIR/deploy/discord-local-dispecer.service.example"
 SERVICE_FILE="$PROJECT_DIR/deploy/${SERVICE_NAME}.service"
 
+if [ ! -f "$SERVICE_TEMPLATE" ]; then
 cat << 'INNER' > "$SERVICE_TEMPLATE"
 [Unit]
 Description=Discord Bridge (__SERVICE_NAME__)
@@ -737,6 +738,7 @@ RestartSec=10
 [Install]
 WantedBy=multi-user.target
 INNER
+fi
 
 sed -e "s|__SERVICE_NAME__|$SERVICE_NAME|g" \
     -e "s|__USER__|$CURRENT_USER|g" \
