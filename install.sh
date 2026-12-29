@@ -249,7 +249,7 @@ prompt_value() {
             fi
             value="$default"
         fi
-        if [ "$numeric" = "1" ] && [[ ! "$value" =~ ^[0-9]+$ ]]; then
+        if [ "$numeric" = "1" ] && { [[ ! "$value" =~ ^[0-9]+$ ]] || [ "$value" = "0" ]; }; then
             echo "   ❌ $key trebuie să conțină doar cifre (valoarea nu este afișată). Încearcă din nou."
             continue
         fi
@@ -646,10 +646,10 @@ if [ "$INTERACTIVE" -eq 1 ]; then
         prompt_secret "DISCORD_TOKEN" "$MAIN_ENV_FILE" \
             "1) DISCORD_TOKEN — Discord Developer Portal → Application → Bot → Reset Token."
 
-        prompt_value "DISCORD_CHANNEL_ID" "$MAIN_ENV_FILE" "0" \
+        prompt_value "DISCORD_CHANNEL_ID" "$MAIN_ENV_FILE" "" \
             "2) DISCORD_CHANNEL_ID — Discord: Settings → Advanced → Developer Mode ON → right-click pe canal → Copy Channel ID." "1"
 
-        prompt_value "DISCORD_USER_ID" "$MAIN_ENV_FILE" "0" \
+        prompt_value "DISCORD_USER_ID" "$MAIN_ENV_FILE" "" \
             "3) DISCORD_USER_ID — cu Developer Mode ON → right-click pe propriul avatar → Copy User ID." "1"
 
         prompt_secret "GROQ_API_KEY" "$GROQ_ENV_FILE" \

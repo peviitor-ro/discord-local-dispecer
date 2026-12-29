@@ -26,7 +26,7 @@ def _is_id(value: object) -> bool:
     if isinstance(value, bool):
         return False
     raw = str(value or "").strip()
-    return bool(raw) and raw.isascii() and raw.isdigit()
+    return bool(raw) and raw.isascii() and raw.isdigit() and int(raw) > 0
 
 
 @dataclass(frozen=True)

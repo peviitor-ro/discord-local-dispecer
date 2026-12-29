@@ -136,13 +136,13 @@ def run_config_checks(
         channel_id = (env_data.get("DISCORD_CHANNEL_ID") or "").strip()
         if not channel_id:
             errors.append("Ai uitat să adaugi `DISCORD_CHANNEL_ID` în `.env`.")
-        elif not (channel_id.isascii() and channel_id.isdigit()):
+        elif not (channel_id.isascii() and channel_id.isdigit() and int(channel_id) > 0):
             errors.append("`DISCORD_CHANNEL_ID` trebuie să fie un ID numeric valid (doar cifre).")
 
         user_id = (env_data.get("DISCORD_USER_ID") or "").strip()
         if not user_id:
             errors.append("Ai uitat să adaugi `DISCORD_USER_ID` în `.env`.")
-        elif not (user_id.isascii() and user_id.isdigit()):
+        elif not (user_id.isascii() and user_id.isdigit() and int(user_id) > 0):
             errors.append("`DISCORD_USER_ID` trebuie să fie un ID numeric valid (doar cifre).")
 
         _check_limit(
