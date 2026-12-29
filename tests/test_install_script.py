@@ -420,6 +420,167 @@ class InstallScriptTests(unittest.TestCase):
             self.assertEqual((clone / "rol_agent.info").read_text(encoding="utf-8"), "rol meu custom\n")
             self.assertEqual(list(root.glob("rol_agent.*")), [], "backup temporar necurățat la eroare")
 
+    def test_installer_never_writes_service_template_into_repo(self) -> None:
+        # #206: șablonul systemd e versionat în repo; installerul nu îl mai creează local untracked.
+        installer = INSTALL_SH.read_text(encoding="utf-8")
+        self.assertNotIn('> "$SERVICE_TEMPLATE"', installer)
+        self.assertIn("*.service", GITIGNORE.read_text(encoding="utf-8").splitlines())
+        self.assertIn("!*.service.example", GITIGNORE.read_text(encoding="utf-8").splitlines())
+
+        block = (
+            installer.split("# 9. Generare șablon și fișier systemd", 1)[1]
+            .split("# 11. Pre-sincronizare", 1)[0]
+        )
+        env = {"PATH": "/usr/bin:/bin"}
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp) / "proj"
+            (d / "deploy").mkdir(parents=True)
+            subprocess.run(["git", "init", "-q", "-b", "main", str(d)], check=True)
+            script = (
+                "set -euo pipefail\n"
+                "umask 077\n"
+                f'PROJECT_DIR="{d}"\nSERVICE_NAME="test-bridge"\nCURRENT_USER="sebi"\n'
+                f'UV_DIR="{d}/.local/bin"\nUV_BIN="{d}/.local/bin/uv"\n' + block
+            )
+            # Fără șablon în repo: iese cu eroare și NU lasă fișier untracked în deploy/.
+            r_missing = subprocess.run(
+                ["bash", "-c", script], env=env, capture_output=True, text=True, check=False
+            )
+            self.assertNotEqual(r_missing.returncode, 0, r_missing.stdout)
+            self.assertIn("deploy/discord-local-dispecer.service.example", r_missing.stderr)
+            template = d / "deploy" / "discord-local-dispecer.service.example"
+            self.assertFalse(template.exists(), "installerul nu trebuie să scrie șablonul local untracked")
+            status = subprocess.run(
+                ["git", "status", "--porcelain"], cwd=d, env=env, capture_output=True, text=True, check=True
+            ).stdout
+            self.assertEqual(status.strip(), "")
+
+            # Cu șablonul versionat prezent: generează doar unit-ul local (gitignored), permisiuni 0644.
+            template.write_text("[Service]\nExecStart=__UV_BIN__ __PROJECT_PATH__/discord-agent.py\n", encoding="utf-8")
+            (d / ".gitignore").write_text("*.service\n!*.service.example\n", encoding="utf-8")
+            r_ok = subprocess.run(
+                ["bash", "-c", script], env=env, capture_output=True, text=True, check=False
+            )
+            self.assertEqual(r_ok.returncode, 0, r_ok.stderr)
+            service = d / "deploy" / "test-bridge.service"
+            self.assertTrue(service.is_file())
+            self.assertEqual(oct(service.stat().st_mode & 0o777), "0o644")
+            self.assertEqual(
+                service.read_text(encoding="utf-8"),
+                f"[Service]\nExecStart={d}/.local/bin/uv {d}/discord-agent.py\n",
+            )
+            ignored = subprocess.run(
+                ["git", "check-ignore", "-q", "deploy/test-bridge.service"], cwd=d, env=env, check=False
+            )
+            self.assertEqual(ignored.returncode, 0)
+            not_ignored_tpl = subprocess.run(
+                ["git", "check-ignore", "-q", "deploy/discord-local-dispecer.service.example"], cwd=d, env=env, check=False
+            )
+            self.assertNotEqual(not_ignored_tpl.returncode, 0)
+
+    def test_readme_unified_migration_clears_both_role_and_untracked_template(self) -> None:
+        # #206 + #207: blocul unic din README rezolvă simultan rol_agent.info modificat/tracked
+        # și deploy/discord-local-dispecer.service.example untracked de pe un branch vechi.
+        readme = (ROOT_DIR / "README.md").read_text(encoding="utf-8")
+        block = next(
+            part.split("```", 1)[0]
+            for part in readme.split("```bash\n")[1:]
+            if "rol_agent.XXXXXX" in part
+        )
+        self.assertIn("git ls-files --error-unmatch deploy/discord-local-dispecer.service.example", block)
+        self.assertIn("git switch main && git pull --ff-only", block)
+        git_env = {
+            "PATH": "/usr/bin:/bin",
+            "GIT_AUTHOR_NAME": "t",
+            "GIT_AUTHOR_EMAIL": "t@t",
+            "GIT_COMMITTER_NAME": "t",
+            "GIT_COMMITTER_EMAIL": "t@t",
+        }
+
+        def git(*args: str, cwd: Path, check: bool = True) -> subprocess.CompletedProcess[str]:
+            return subprocess.run(
+                ["git", "-c", "commit.gpgsign=false", *args],
+                cwd=cwd, env=git_env, capture_output=True, text=True, check=check,
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "tmp").mkdir()
+            remote = root / "remote.git"
+            seed = root / "seed"
+            git("init", "-q", "--bare", "-b", "main", str(remote), cwd=root)
+            git("clone", "-q", str(remote), str(seed), cwd=root)
+            (seed / ".gitignore").write_text(".env\n*.service\n!*.service.example\n", encoding="utf-8")
+            (seed / "rol_agent.info").write_text("rol implicit\n", encoding="utf-8")
+            (seed / "other.txt").write_text("base\n", encoding="utf-8")
+            git("add", "-A", cwd=seed)
+            git("commit", "-qm", "old-base", cwd=seed)
+            git("branch", "old-branch", cwd=seed)
+            git("push", "-q", "origin", "main", "old-branch", cwd=seed)
+
+            # Commitul v0.1: scoate rol_agent.info din tracking și aduce șablonul systemd în repo.
+            git("rm", "-q", "--cached", "rol_agent.info", cwd=seed)
+            (seed / ".gitignore").write_text(".env\n*.service\n!*.service.example\nrol_agent.info\n", encoding="utf-8")
+            (seed / "deploy").mkdir()
+            (seed / "deploy" / "discord-local-dispecer.service.example").write_text(
+                "OFFICIAL TEMPLATE\n", encoding="utf-8"
+            )
+            git("add", ".gitignore", "deploy/discord-local-dispecer.service.example", cwd=seed)
+            git("commit", "-qm", "v0.1 state", cwd=seed)
+            git("push", "-q", "origin", "main", cwd=seed)
+
+            def make_old_install(name: str) -> Path:
+                clone = root / name
+                git("clone", "-q", "-b", "old-branch", str(remote), str(clone), cwd=root)
+                (clone / "rol_agent.info").write_text("Rol personalizat dummy-01\n", encoding="utf-8")
+                tpl = clone / "deploy" / "discord-local-dispecer.service.example"
+                tpl.parent.mkdir(parents=True, exist_ok=True)
+                tpl.write_text("LOCAL OLD TEMPLATE\n", encoding="utf-8")
+                tpl.chmod(0o600)
+                (clone / "deploy" / "discord-bridge.service").write_text("LOCAL UNIT\n", encoding="utf-8")
+                return clone
+
+            # 1. Succes: trece de pe branch-ul vechi pe main fără blocaje și păstrează rolul.
+            clone = make_old_install("clone-ok")
+            r = subprocess.run(
+                ["bash", "-c", block], cwd=clone, env={**git_env, "TMPDIR": str(root / "tmp")},
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+            self.assertEqual(git("rev-parse", "--abbrev-ref", "HEAD", cwd=clone).stdout.strip(), "main")
+            self.assertEqual(git("rev-parse", "HEAD", cwd=clone).stdout.strip(),
+                             git("rev-parse", "origin/main", cwd=clone).stdout.strip())
+            self.assertEqual((clone / "rol_agent.info").read_text(encoding="utf-8"), "Rol personalizat dummy-01\n")
+            self.assertEqual(oct((clone / "rol_agent.info").stat().st_mode & 0o777), "0o600")
+            tpl = clone / "deploy" / "discord-local-dispecer.service.example"
+            self.assertEqual(tpl.read_text(encoding="utf-8"), "OFFICIAL TEMPLATE\n")
+            git("ls-files", "--error-unmatch", "deploy/discord-local-dispecer.service.example", cwd=clone)
+            self.assertEqual((clone / "deploy" / "discord-bridge.service").read_text(encoding="utf-8"), "LOCAL UNIT\n")
+            self.assertEqual(git("status", "--porcelain", cwd=clone).stdout.strip(), "")
+            self.assertEqual(list((root / "tmp").iterdir()), [])
+
+            # 2. Eșec git switch main (alt fișier urmărit are conflicte locale): restaurează ambele fișiere.
+            (seed / "other.txt").write_text("remote main conflict\n", encoding="utf-8")
+            git("add", "other.txt", cwd=seed)
+            git("commit", "-qm", "other on main", cwd=seed)
+            git("push", "-q", "origin", "main", cwd=seed)
+
+            clone2 = make_old_install("clone-fail")
+            git("fetch", "-q", "origin", cwd=clone2)
+            (clone2 / "other.txt").write_text("local conflicting edit\n", encoding="utf-8")
+            r_fail = subprocess.run(
+                ["bash", "-c", block], cwd=clone2, env={**git_env, "TMPDIR": str(root / "tmp")},
+                capture_output=True, text=True, check=False,
+            )
+            self.assertNotEqual(r_fail.returncode, 0)
+            self.assertIn("git pull a eșuat", r_fail.stderr)
+            self.assertEqual(git("rev-parse", "--abbrev-ref", "HEAD", cwd=clone2).stdout.strip(), "old-branch")
+            self.assertEqual((clone2 / "rol_agent.info").read_text(encoding="utf-8"), "Rol personalizat dummy-01\n")
+            tpl2 = clone2 / "deploy" / "discord-local-dispecer.service.example"
+            self.assertEqual(tpl2.read_text(encoding="utf-8"), "LOCAL OLD TEMPLATE\n")
+            self.assertEqual(oct(tpl2.stat().st_mode & 0o777), "0o600")
+            self.assertEqual(list((root / "tmp").iterdir()), [], "backup temporar necurățat")
+
     def test_installer_restarts_service_after_upgrade(self) -> None:
         # #95: enable --now nu repornește un serviciu deja activ; upgrade-ul
         # trebuie să repornească procesul pe codul de pe disc (adus în prealabil cu git pull) (#210).

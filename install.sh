@@ -756,32 +756,14 @@ fi
 SERVICE_TEMPLATE="$PROJECT_DIR/deploy/discord-local-dispecer.service.example"
 SERVICE_FILE="$PROJECT_DIR/deploy/${SERVICE_NAME}.service"
 
+# Șablonul systemd vine din repo (sursă unică de adevăr), nu se generează local (#206):
+# scris local pe calea versionată, devenea fișier untracked (cu 0600 din umask 077) și bloca
+# ulterior git switch main / git pull către versiunile care îl au versionat în repo.
 if [ ! -f "$SERVICE_TEMPLATE" ]; then
-cat << 'INNER' > "$SERVICE_TEMPLATE"
-[Unit]
-Description=Discord Bridge (__SERVICE_NAME__)
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=simple
-User=__USER__
-WorkingDirectory=__PROJECT_PATH__
-Environment="PATH=__UV_DIR__:/usr/local/bin:/usr/bin:/bin"
-Environment="UV_CACHE_DIR=__PROJECT_PATH__/.uv-cache"
-NoNewPrivileges=true
-ProtectSystem=strict
-ProtectHome=read-only
-PrivateTmp=true
-ReadWritePaths=__PROJECT_PATH__
-ExecStartPre=__UV_BIN__ run __PROJECT_PATH__/tests/check_config.py
-ExecStart=__UV_BIN__ run __PROJECT_PATH__/discord-agent.py
-Restart=on-failure
-RestartSec=10
-
-[Install]
-WantedBy=multi-user.target
-INNER
+    echo "❌ Lipsește șablonul systemd versionat: deploy/discord-local-dispecer.service.example" >&2
+    echo "   Nu îl scriem local (ar fi untracked și ar bloca git pull/switch). Pe main rulează:" >&2
+    echo "   git checkout -- deploy/discord-local-dispecer.service.example   (sau adu main la zi cu git pull)" >&2
+    exit 1
 fi
 
 sed -e "s|__SERVICE_NAME__|$SERVICE_NAME|g" \

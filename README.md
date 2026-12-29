@@ -215,9 +215,11 @@ Comenzile pot fi scrise direct (`!check`) sau prefixate cu mențiunea botului (`
 
 ### Upgrade la `v0.1` (fără pierderea cheilor)
 
-Procedura de upgrade este identică pentru orice versiune anterioară (ex. `v0.0.2` sau `v0.0.3`): cheile din `.env` și `providers/*.env` sunt păstrate, iar pentru `rol_agent.info` de pe instalările vechi (urmărit de Git) urmează blocul de migrare de mai jos.
+Procedura de upgrade este identică pentru orice versiune anterioară (ex. `v0.0.2` sau `v0.0.3`): cheile din `.env` și `providers/*.env` sunt păstrate.
 
-**Ordinea contează (#210):** `./install.sh --upgrade` **nu descarcă cod de pe GitHub și nu face `git pull`** — configurează și repornește serviciul cu fișierele aflate **deja pe disc în folderul curent**. La final, installerul afișează explicit folderul, branch-ul și commit-ul cu care a repornit serviciul și reamintește că pentru cod nou trebuie făcut `git pull`. De aceea mai întâi aduci codul cu Git (`git switch main` → `git pull --ff-only`; dacă pe instalarea ta veche `rol_agent.info` este încă urmărit de Git, rulează în locul simplului `git pull --ff-only` **blocul de migrare de mai jos**, care face singur `git pull --ff-only` și îți păstrează rolul), apoi pornești installerul:
+**Ordinea contează (#210):** `./install.sh --upgrade` **nu descarcă cod de pe GitHub și nu face `git pull`** — configurează și repornește serviciul cu fișierele aflate **deja pe disc în folderul curent**. La final, installerul afișează explicit branch-ul și commit-ul Git cu care a repornit serviciul și reamintește că pentru cod nou trebuie făcut `git pull`.
+
+### 1. Dacă `git switch main` și `git pull` nu dau erori (instalare curată)
 
 ```bash
 git switch main
@@ -226,33 +228,44 @@ chmod +x install.sh
 ./install.sh --upgrade
 ```
 
-#### Notă la upgrade de pe `v0.0.3` (sau `main` anterior #207): `rol_agent.info` era urmărit de Git
+### 2. Dacă `git switch main` sau `git pull` e blocat pe instalări vechi (`rol_agent.info` / șablon `.service.example`)
 
-Din `v0.1` (fix #207), `rol_agent.info` este fișier **local, ignorat de Git** (nu mai este versionat în repo). La primul `git pull` de pe o instalare veche, Git îl scoate din index:
-* dacă **nu** îl personalizaseși local, `git pull` îl șterge de pe disc, iar `./install.sh --upgrade` îl recreează cu rolul implicit;
-* dacă îl **personalizaseși** (modificat local), `git pull` refuză să continue (`Your local changes ... rol_agent.info would be overwritten`) ca să nu-ți piardă rolul.
+Pe instalările făcute înainte de `v0.1` (ex. `v0.0.3`, branch-uri vechi de lucru sau `main` anterior fixurilor #207 / #206), `git switch main` sau `git pull` poate eșua cu `Your local changes ... would be overwritten` sau `The following untracked working tree files would be overwritten by checkout` din două cauze independente:
+* **`rol_agent.info` era urmărit de Git** (#207): din `v0.1` este fișier local, ignorat de Git. Pe `main` actualizat, Git îl scoate din index; dacă l-ai personalizat (ex. rolul `dummy-01`), `git` refuză operația ca să nu-ți piardă modificarea locală.
+* **`deploy/discord-local-dispecer.service.example` există local ca fișier `untracked`** (#206): installerul vechi îl genera pe disc (sub `umask 077`, cu permisiuni `0600`), dar din `main` este **fișier versionat în repo**. Git refuză să suprascrie fișierul local `untracked` la `switch` / `pull` / `checkout`. (Fișierul tău de unitate locală `deploy/<serviciu>.service` este ignorat de `.gitignore` prin `*.service` și **nu** cauzează eroarea, dar este oricum neatins de blocul de mai jos.)
 
-Ca `git pull` să meargă fără blocaje **și** să-ți păstrezi 100% rolul personalizat, rulează acest bloc **înainte** de `git pull` (mută temporar fișierul într-un backup, face pull, apoi îl readuce dacă lipsește de pe disc):
-
-În terminal, din folderul instalării tale (ex. `cd ~/discord-bridge`), rulează blocul de mai jos și apoi `./install.sh --upgrade`:
+**Nu rula separat** `git switch main` / `git pull` și apoi blocul de mai jos (primul ar eșua din cauza celuilalt fișier). Rulează **doar acest bloc unificat** din folderul instalării tale (ex. `cd ~/discord-bridge`): mută temporar în backup-uri `mktemp` atât `rol_agent.info`, cât și `deploy/discord-local-dispecer.service.example` (strict dacă este `untracked`, verificat cu `git ls-files --error-unmatch`), apoi face singur `git switch main` și `git pull --ff-only`, îți restaurează rolul personalizat și lasă șablonul oficial adus din repo. Dacă `git switch` sau `git pull` eșuează din orice alt motiv, îți readuce înapoi pe disc ambele fișiere originale:
 
 ```bash
 ROLE_BACKUP="$(mktemp "${TMPDIR:-/tmp}/rol_agent.XXXXXX")"
+TPL_BACKUP="$(mktemp "${TMPDIR:-/tmp}/svc_tpl.XXXXXX")"
+TPL_MOVED=0
 [ ! -f rol_agent.info ] || mv rol_agent.info "$ROLE_BACKUP"
-if git pull --ff-only; then
-    [ -f rol_agent.info ] || [ ! -s "$ROLE_BACKUP" ] || cp -p "$ROLE_BACKUP" rol_agent.info
-    ROLE_PULL_OK=1
-else
-    echo "❌ git pull a eșuat. Rolul local este restaurat; rezolvă eroarea de mai sus și reîncearcă blocul." >&2
-    [ -f rol_agent.info ] || [ ! -s "$ROLE_BACKUP" ] || cp -p "$ROLE_BACKUP" rol_agent.info
-    ROLE_PULL_OK=0
+if [ -f deploy/discord-local-dispecer.service.example ] && ! git ls-files --error-unmatch deploy/discord-local-dispecer.service.example >/dev/null 2>&1; then
+    mv deploy/discord-local-dispecer.service.example "$TPL_BACKUP"
+    TPL_MOVED=1
 fi
+if git switch main && git pull --ff-only; then
+    UPDATE_OK=1
+else
+    echo "❌ git switch main / git pull a eșuat. Fișierele locale sunt restaurate; rezolvă eroarea de mai sus și reîncearcă blocul." >&2
+    UPDATE_OK=0
+fi
+[ -f rol_agent.info ] || [ ! -s "$ROLE_BACKUP" ] || cp -p "$ROLE_BACKUP" rol_agent.info
+[ "$TPL_MOVED" -eq 0 ] || [ -f deploy/discord-local-dispecer.service.example ] || cp -p "$TPL_BACKUP" deploy/discord-local-dispecer.service.example
 [ ! -f rol_agent.info ] || chmod 600 rol_agent.info
-rm -f "$ROLE_BACKUP"
-[ "$ROLE_PULL_OK" -eq 1 ]
+rm -f "$ROLE_BACKUP" "$TPL_BACKUP"
+[ "$UPDATE_OK" -eq 1 ]
 ```
 
-Acest bloc exact este rulat și verificat de testele automate (`tests/test_install_script.py`) pe un repo Git simulat cu `rol_agent.info` personalizat. Folosește `mktemp` (nume temporar unic, fără coliziuni între instanțe), nu șterge nimic din folderul tău și șterge backupul temporar la final. Dacă vezi mesajul `❌ git pull a eșuat`, codul **nu** s-a actualizat, dar rolul tău a fost restaurat intact — rezolvă eroarea afișată de Git și re-rulează blocul. După ce blocul termină fără eroare, rulează `./install.sh --upgrade`.
+Blocul exact este rulat și verificat de testele automate (`tests/test_install_script.py`) pe repo-uri Git simulate: cu `rol_agent.info` personalizat, cu șablon `.service.example` `untracked` de pe branch vechi, cu ambele probleme simultan și cu eșec forțat al `git switch` / `git pull` (verificând că ambele fișiere locale revin intacte și că backup-urile temporare sunt șterse). Dacă vezi mesajul `❌ git switch main / git pull a eșuat`, codul **nu** s-a actualizat — rezolvă eroarea afișată de Git și re-rulează blocul.
+
+După ce blocul a terminat fără eroare (sau după blocul simplu de la punctul 1), rulează:
+
+```bash
+chmod +x install.sh
+./install.sh --upgrade
+```
 
 `--upgrade` (necesită TTY real):
 * **nu descarcă cod nou de pe GitHub** (nu conține `git fetch`, `git switch` sau `git pull`); lucrează exclusiv cu fișierele deja prezente în folderul curent și afișează la final branch-ul și commit-ul Git repornit;
