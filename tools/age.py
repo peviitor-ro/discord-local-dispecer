@@ -18,6 +18,7 @@ import logging
 import os
 import re
 import shutil
+import signal
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -90,6 +91,7 @@ async def run_argv(
 ) -> ToolResult:
     """Execută age/age-keygen fără shell, cu timeout și ieșire redactată."""
     reg = _secrets(secrets)
+    proc = None
     try:
         proc = await asyncio.create_subprocess_exec(
             *argv,
@@ -97,15 +99,29 @@ async def run_argv(
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            start_new_session=True,
         )
         stdout, stderr = await asyncio.wait_for(proc.communicate(stdin), timeout=timeout)
     except (OSError, asyncio.TimeoutError):
+        if proc is not None:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except (OSError, ProcessLookupError):
+                try:
+                    proc.kill()
+                except ProcessLookupError:
+                    pass
+            try:
+                await proc.wait()
+            except ProcessLookupError:
+                pass
         logger.error("Tool %s eșuat: %s", argv[0], friendly_error_message())
         return ToolResult(False, friendly_error_message())
-    raw = (stdout + stderr).decode("utf-8", "replace").strip()
+    raw = stdout.decode("utf-8", "replace").strip()
     output = reg.redact(raw)
     if proc.returncode != 0:
-        logger.error("Tool %s exit %s: %s", argv[0], proc.returncode, output)
+        err = stderr.decode("utf-8", "replace").strip()
+        logger.error("Tool %s exit %s: %s", argv[0], proc.returncode, reg.redact(err or output))
         return ToolResult(False, friendly_error_message())
     return ToolResult(True, output)
 
