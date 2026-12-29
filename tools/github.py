@@ -162,7 +162,7 @@ def commit_push_commands(
         push += (branch,)
     return (
         ("git", "add", "--", *safe_paths),
-        ("git", "commit", "-m", text),
+        ("git", "commit", "-m", text, "--", *safe_paths),
         push,
     )
 

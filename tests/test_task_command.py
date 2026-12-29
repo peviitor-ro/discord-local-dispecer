@@ -84,7 +84,7 @@ class GitHubToolsTests(unittest.IsolatedAsyncioTestCase):
             actions,
             (
                 ("git", "add", "--", "commands/task.py", "tools/github.py"),
-                ("git", "commit", "-m", "fix: x"),
+                ("git", "commit", "-m", "fix: x", "--", "commands/task.py", "tools/github.py"),
                 ("git", "push", "origin"),
             ),
         )
@@ -163,7 +163,7 @@ class GitHubToolsTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(seen["cwd"], clone.resolve())
             self.assertEqual(seen["actions"], (
                 ("git", "add", "--", "README.md"),
-                ("git", "commit", "-m", "fix"),
+                ("git", "commit", "-m", "fix", "--", "README.md"),
                 ("git", "push", "origin"),
             ))
 
