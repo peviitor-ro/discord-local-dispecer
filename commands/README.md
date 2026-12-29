@@ -20,6 +20,7 @@ Pachetul `commands/` conține logica de **interpretare, verificare și distribui
 - **Separare de transport**: `discord-agent.py` se ocupă doar de Discord (`on_message`, `typing`, `allowed_mentions=none()`), iar aici rămâne logica pură, testabilă.
 - **Gărzi într-un singur loc**: orice mesaj care trece prin `dispatch_message` primește aceleași protecții (anti-spam, limită de input, redacție, paginare, mesaje de eroare sigure) — nu se pot ocoli prin comenzi noi.
 - **Extensibil fără a modifica handlerul Discord**: comenzile se adaugă în registry, iar `!help` le afișează automat descrierile.
+- **Mediu minim pentru CLI-uri (#142)**: `task_env()` nu copiază `os.environ`; transmite subprocesselor doar variabilele din `TASK_ENV_ALLOWLIST` (`PATH`, `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_*`, `LC_ALL`, `TMPDIR`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `GH_CONFIG_DIR`, `GIT_CONFIG_GLOBAL`, `XDG_CONFIG_HOME`) plus `XDG_CACHE_HOME`/`XDG_DATA_HOME` în directorul proiectului, pentru a nu expune tokeni sau alte secrete moștenite.
 
 ## Setări care influențează `commands/`
 

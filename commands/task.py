@@ -96,9 +96,32 @@ def build_task_prompt(
     return "\n\n".join(parts)
 
 
+# #142: allowlist de variabile moștenite de subprocessele CLI (defense-in-depth).
+TASK_ENV_ALLOWLIST = frozenset(
+    {
+        "PATH",
+        "HOME",
+        "USER",
+        "LOGNAME",
+        "LANG",
+        "LC_ALL",
+        "TMPDIR",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+        "GH_CONFIG_DIR",
+        "GIT_CONFIG_GLOBAL",
+        "XDG_CONFIG_HOME",
+    }
+)
+
+
 def task_env() -> dict[str, str]:
-    """PATH cu CLI-urile locale + cache/data în proiect (ProtectHome=read-only)."""
-    env = os.environ.copy()
+    """Mediu minim cu allowlist + CLI-urile locale + cache/data în proiect (#142)."""
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key in TASK_ENV_ALLOWLIST or key.startswith("LC_")
+    }
     home = Path.home()
     extra_paths = (home / ".local" / "bin", home / ".opencode" / "bin", home / ".kilo" / "bin")
     env["PATH"] = ":".join(str(path) for path in extra_paths) + ":" + env.get("PATH", "")

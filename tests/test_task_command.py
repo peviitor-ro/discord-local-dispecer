@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import io
 import logging
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -252,6 +253,30 @@ class TaskCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(env["XDG_CACHE_HOME"], str(ROOT_DIR / ".opencode-cache"))
         self.assertEqual(env["XDG_DATA_HOME"], str(ROOT_DIR / ".opencode-data"))
         self.assertIn(str(Path.home() / ".opencode" / "bin"), env["PATH"])
+
+    def test_task_env_uses_allowlist_and_not_os_environ_copy(self) -> None:
+        # #142: subprocessele CLI nu moștenesc tokeni / variabile nesecurizate.
+        import subprocess
+        from unittest.mock import patch
+
+        with patch.dict(
+            os.environ,
+            {"GH_TOKEN": "ghp_FAKE1234567890", "UNRELATED_SECRET": "super-secret", "LC_MESSAGES": "C"},
+        ):
+            env = task_env()
+            self.assertNotIn("GH_TOKEN", env)
+            self.assertNotIn("UNRELATED_SECRET", env)
+            self.assertEqual(env.get("LC_MESSAGES"), "C")
+            self.assertIn("PATH", env)
+            self.assertIn("XDG_CACHE_HOME", env)
+            child_env = subprocess.check_output(
+                [sys.executable, "-c", "import os; print(sorted(os.environ))"],
+                env=env,
+                text=True,
+            )
+        self.assertNotIn("GH_TOKEN", child_env)
+        self.assertNotIn("UNRELATED_SECRET", child_env)
+        self.assertIn("XDG_CACHE_HOME", child_env)
 
     async def test_task_routes_prompt_and_redacts_output(self) -> None:
         seen: list[str] = []
