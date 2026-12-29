@@ -19,6 +19,7 @@ import asyncio
 import logging
 import sys
 from collections.abc import Awaitable, Callable
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import discord
@@ -145,6 +146,29 @@ class AgentHandler:
     async def on_ready(self) -> None:
         self.logger.info("Agent pornit cu allowlist activ (canal + utilizator).")
 
+    @asynccontextmanager
+    async def _typing(self, channel):
+        """Indicator typing rezistent la erori de permisiune/rețea (#141)."""
+        indicator = channel.typing()
+        try:
+            await indicator.__aenter__()
+        except Exception as exc:
+            self.logger.warning(
+                "Indicator typing indisponibil: %s", redact_exception(exc, self.secrets)
+            )
+            yield
+            return
+        try:
+            yield
+        finally:
+            try:
+                await indicator.__aexit__(None, None, None)
+            except Exception as exc:
+                self.logger.warning(
+                    "Eroare la oprirea indicatorului typing: %s",
+                    redact_exception(exc, self.secrets),
+                )
+
     async def _send_replies(self, channel, replies) -> None:
         """Trimite răspunsuri paginate și redactate, rezistente la erori de send (#35, #135)."""
         for reply in replies:
@@ -194,7 +218,7 @@ class AgentHandler:
                     (f"⚠️ Comandă necunoscută: `!{word}`. Folosește `!help`.",),
                 )
                 return
-            async with message.channel.typing():
+            async with self._typing(message.channel):
                 try:
                     reply = await cmd.handler(content)
                     if reply:
@@ -205,18 +229,22 @@ class AgentHandler:
             return
 
         # ── Mesaj obișnuit → provideri LLM prin dispecer, cu indicator typing ──
-        async with message.channel.typing():
-            result = await dispatch_message(
-                content,
-                provider_call=self.provider_call,
-                cooldown=self.cooldown,
-                max_input_chars=self.limits.max_input_chars,
-                secrets=self.secrets,
-                logger=self.logger,
-            )
-            if result.cooldown_extend is not None:
-                self.cooldown.extend(result.cooldown_extend)
-        await self._send_replies(message.channel, result.replies)
+        try:
+            async with self._typing(message.channel):
+                result = await dispatch_message(
+                    content,
+                    provider_call=self.provider_call,
+                    cooldown=self.cooldown,
+                    max_input_chars=self.limits.max_input_chars,
+                    secrets=self.secrets,
+                    logger=self.logger,
+                )
+                if result.cooldown_extend is not None:
+                    self.cooldown.extend(result.cooldown_extend)
+            await self._send_replies(message.channel, result.replies)
+        except Exception as exc:
+            self.logger.error("Eroare la procesarea mesajului: %s", redact_exception(exc, self.secrets))
+            await self._send_replies(message.channel, (friendly_error_message(),))
 
 
 def build_client(

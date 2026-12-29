@@ -58,6 +58,15 @@ class FlakyChannel(FakeChannel):
         await super().send(content, allowed_mentions=allowed_mentions)
 
 
+class FailingTypingChannel(FakeChannel):
+    """#141: discord.py ridică HTTPException la intrarea în channel.typing()."""
+
+    @asynccontextmanager
+    async def typing(self):
+        raise RuntimeError(f"fără permisiune {FAKE_KEY}")
+        yield  # pragma: no cover
+
+
 def make_message(
     content: str,
     *,
@@ -269,6 +278,45 @@ class AgentHandlerTests(unittest.IsolatedAsyncioTestCase):
         for message in messages:
             await handler.on_message(message)
         self.assertEqual(sum(len(message.channel.sent) for message in messages), 1)
+
+    async def test_typing_failure_still_delivers_normal_reply(self) -> None:
+        # #141: eșecul indicatorului typing nu abandonează mesajul permis.
+        async def provider(content: str) -> ProviderResponse:
+            return ProviderResponse(ok=True, text="răspuns livrat")
+
+        handler = self._handler()
+        handler.provider_call = provider
+        message = make_message("salut")
+        message.channel = FailingTypingChannel()
+
+        await handler.on_message(message)
+        self.assertEqual(message.channel.sent, ["răspuns livrat"])
+        self.assertIn(REDACTED, self.stream.getvalue())
+        self.assertNotIn(FAKE_KEY, self.stream.getvalue())
+
+    async def test_typing_failure_still_delivers_command_reply(self) -> None:
+        async def help_reply(content: str) -> str:
+            return "🤖 **Comenzi active:** !help"
+
+        self.registry.register(Command(name="help", handler=help_reply, description="help"))
+        handler = self._handler()
+        message = make_message("!help")
+        message.channel = FailingTypingChannel()
+
+        await handler.on_message(message)
+        self.assertEqual(message.channel.sent, ["🤖 **Comenzi active:** !help"])
+
+    async def test_dispatch_exception_sends_friendly_error(self) -> None:
+        async def broken_provider(content: str) -> ProviderResponse:
+            raise RuntimeError(f"eroare neașteptată {FAKE_KEY}")
+
+        handler = self._handler()
+        handler.provider_call = broken_provider
+        message = make_message("salut")
+
+        await handler.on_message(message)
+        self.assertEqual(message.channel.sent, [friendly_error_message()])
+        self.assertNotIn(FAKE_KEY, self.stream.getvalue())
 
 
 class MentionFilterTests(unittest.IsolatedAsyncioTestCase):
