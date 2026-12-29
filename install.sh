@@ -49,6 +49,13 @@ assert_secrets_untracked() {
                 exit 1
             fi
         done
+        # rol_agent.info (#207): rol personalizat local, nu trebuie să fie în indexul Git.
+        if git -C "$PROJECT_DIR" ls-files --error-unmatch rol_agent.info >/dev/null 2>&1; then
+            echo "❌ REFUZ INSTALAREA: 'rol_agent.info' este încă urmărit de Git." >&2
+            echo "   Păstrează-ți rolul local și scoate-l din Git fără să ștergi fișierul:" >&2
+            echo "   git rm --cached rol_agent.info" >&2
+            exit 1
+        fi
     fi
 }
 
@@ -593,6 +600,7 @@ if [ ! -f "$PROJECT_DIR/.gitignore" ]; then
 cat << 'INNER' > "$PROJECT_DIR/.gitignore"
 .env
 *.env
+rol_agent.info
 *.service
 !*.env.example
 !*.service.example
@@ -606,6 +614,10 @@ workspace/
 .age/
 uv.lock
 INNER
+fi
+# .gitignore existent nu se suprascrie, dar instalările vechi trebuie să ignore rol_agent.info (#207).
+if ! grep -qxF 'rol_agent.info' "$PROJECT_DIR/.gitignore" 2>/dev/null; then
+    printf 'rol_agent.info\n' >> "$PROJECT_DIR/.gitignore"
 fi
 
 # 4. Generare șabloane .example (fără valori reale; sursa de adevăr e în repo)
@@ -642,8 +654,9 @@ cat << 'INNER' > "$PROJECT_DIR/rol_agent.info"
 Ești un asistent tehnic senior și dispecer de dezvoltare care rulează pe un Raspberry Pi.
 Răspunde scurt, clar, la obiect și în limba română.
 INNER
-    chmod 600 "$PROJECT_DIR/rol_agent.info"
 fi
+# Mod privat (600) chiar și pe rol existent din instalările vechi (#207); conținutul nu se suprascrie.
+chmod 600 "$PROJECT_DIR/rol_agent.info"
 
 # 5b. Configurare ghidată (doar în TTY real; niciodată prin agent/LLM/CI)
 if [ "$INTERACTIVE" -eq 1 ]; then

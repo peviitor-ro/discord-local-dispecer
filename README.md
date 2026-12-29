@@ -23,9 +23,10 @@ Toate fișierele de aplicație vin **direct din repo** (`discord-agent.py`, `com
 | `security/` | Allowlist, redactare secrete, limite și gărzi de resurse, parsare configurare. |
 | `tests/` | Validatorul `check_config.py` + suita unitară (`test_*.py`, fără rețea/secrete reale). |
 | `deploy/discord-local-dispecer.service.example` | Șablon unitate `systemd`. |
-| `.env.example`, `providers/*.env.example`, `rol_agent.info` | Șabloane de configurare și rolul implicit al agentului. |
+| `.env.example`, `providers/*.env.example` | Șabloane de configurare (`install.sh` creează din ele fișierele `.env` locale dacă lipsesc). |
+| `rol_agent.info` (local, generat de `install.sh`) | Rolul personal al agentului (system prompt), creat cu `chmod 600`. **Nu e urmărit de Git** (#207), ca să nu blocheze `git pull` și să nu fie comis accidental. |
 
-> În repo rămân doar șabloanele `*.env.example`; `.env`, `*.env` și `*.service` sunt ignorate de Git.
+> În repo rămân doar șabloanele `*.env.example`; `.env`, `*.env`, `rol_agent.info` și `*.service` sunt ignorate de Git.
 
 ## Cerințe
 
@@ -49,7 +50,7 @@ chmod +x install.sh
 * instalează `curl` și `uv` dacă lipsesc;
 * creează folderele locale (`commands/`, `providers/`, `security/`, `tests/`, `deploy/`);
 * verifică prezența fișierelor din repo și sincronizează șabloanele `.env.example`, `providers/groq.env.example`, `providers/openrouter.env.example` doar când lipsesc;
-* creează (doar dacă lipsesc) `.env`, `providers/groq.env`, `providers/openrouter.env` și `rol_agent.info`, cu `chmod 600`;
+* creează (doar dacă lipsesc) `.env`, `providers/groq.env`, `providers/openrouter.env` și `rol_agent.info` și aplică `chmod 600` pe toate cele patru (fără să suprascrie un rol personalizat existent);
 * în **terminal real (TTY)** ghidează introducerea cheilor și a rolului, fără să afișeze secretele:
   1. `DISCORD_TOKEN`, 2. `DISCORD_CHANNEL_ID`, 3. `DISCORD_USER_ID`,
   4. `GROQ_API_KEY`, 5. `OPENROUTER_API_KEY` (ENTER = sari), 6. `COOLDOWN_SECONDS`,
@@ -128,7 +129,7 @@ MAX_OUTPUT_TOKENS=4096
 TIMEOUT_SECONDS=25
 ```
 
-**`rol_agent.info`** — system promptul folosit la fiecare răspuns și afișat (redactat) de `!help`.
+**`rol_agent.info`** — system promptul folosit la fiecare răspuns și afișat (redactat) de `!help`. Este un fișier **local**, ignorat de Git (`chmod 600`); îl editezi direct în folderul instanței respective. Botul îl citește **doar la pornirea procesului**, deci după ce îl modifici trebuie să repornești serviciul (`sudo systemctl restart <nume-folder>.service` sau `./install.sh --upgrade`) ca noul rol/nume să devină activ.
 
 Atenție la permisiuni: `chmod 600 .env providers/*.env rol_agent.info`. Nu publica aceste fișiere în Git, chat, GitHub Issue sau către un LLM/AI; dacă ai partajat o cheie, **reseteaz-o imediat** în [OpenRouter](https://openrouter.ai/keys) / [Groq Console](https://console.groq.com/keys) / [Discord Developer Portal](https://discord.com/developers/applications).
 
@@ -219,6 +220,34 @@ git pull
 chmod +x install.sh
 ./install.sh --upgrade
 ```
+
+#### Notă la upgrade de pe `v0.0.3` (sau `main` anterior #207): `rol_agent.info` era urmărit de Git
+
+Din `v0.1` (fix #207), `rol_agent.info` este fișier **local, ignorat de Git** (nu mai este versionat în repo). La primul `git pull` de pe o instalare veche, Git îl scoate din index:
+* dacă **nu** îl personalizaseși local, `git pull` îl șterge de pe disc, iar `./install.sh --upgrade` îl recreează cu rolul implicit;
+* dacă îl **personalizaseși** (modificat local), `git pull` refuză să continue (`Your local changes ... rol_agent.info would be overwritten`) ca să nu-ți piardă rolul.
+
+Ca `git pull` să meargă fără blocaje **și** să-ți păstrezi 100% rolul personalizat, rulează acest bloc **înainte** de `git pull` (mută temporar fișierul într-un backup, face pull, apoi îl readuce dacă lipsește de pe disc):
+
+În terminal, din folderul instalării tale (ex. `cd ~/discord-bridge`), rulează blocul de mai jos și apoi `./install.sh --upgrade`:
+
+```bash
+ROLE_BACKUP="$(mktemp "${TMPDIR:-/tmp}/rol_agent.XXXXXX")"
+[ ! -f rol_agent.info ] || mv rol_agent.info "$ROLE_BACKUP"
+if git pull --ff-only; then
+    [ -f rol_agent.info ] || [ ! -s "$ROLE_BACKUP" ] || cp -p "$ROLE_BACKUP" rol_agent.info
+    ROLE_PULL_OK=1
+else
+    echo "❌ git pull a eșuat. Rolul local este restaurat; rezolvă eroarea de mai sus și reîncearcă blocul." >&2
+    [ -f rol_agent.info ] || [ ! -s "$ROLE_BACKUP" ] || cp -p "$ROLE_BACKUP" rol_agent.info
+    ROLE_PULL_OK=0
+fi
+[ ! -f rol_agent.info ] || chmod 600 rol_agent.info
+rm -f "$ROLE_BACKUP"
+[ "$ROLE_PULL_OK" -eq 1 ]
+```
+
+Acest bloc exact este rulat și verificat de testele automate (`tests/test_install_script.py`) pe un repo Git simulat cu `rol_agent.info` personalizat. Folosește `mktemp` (nume temporar unic, fără coliziuni între instanțe), nu șterge nimic din folderul tău și șterge backupul temporar la final. Dacă vezi mesajul `❌ git pull a eșuat`, codul **nu** s-a actualizat, dar rolul tău a fost restaurat intact — rezolvă eroarea afișată de Git și re-rulează blocul. După ce blocul termină fără eroare, rulează `./install.sh --upgrade`.
 
 `--upgrade` (necesită TTY real):
 * **păstrează intacte** `.env`, `providers/groq.env` și `rol_agent.info` (token Discord, ID-uri, `GROQ_API_KEY`, `GROQ_MODEL`, cooldown, rol personalizat);

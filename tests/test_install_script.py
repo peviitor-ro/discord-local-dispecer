@@ -211,7 +211,8 @@ class InstallScriptTests(unittest.TestCase):
             self.assertEqual(tracked.stdout.strip(), embedded.strip())
         else:
             self.assertIn("Ești un asistent tehnic senior", embedded)
-        self.assertTrue(ROLE_FILE.read_text(encoding="utf-8").strip())
+        role_on_disk = ROLE_FILE.read_text(encoding="utf-8") if ROLE_FILE.exists() else embedded
+        self.assertTrue(role_on_disk.strip())
         self.assertIn(
             'if [ "$FORCE_RENEW" -eq 1 ] || [ "$FRESH_INSTALL" -eq 1 ] '
             '|| [ "$ROLE_PROMPT_NEEDED" -eq 1 ]; then',
@@ -245,6 +246,178 @@ class InstallScriptTests(unittest.TestCase):
         for f in ("providers/openrouter.env", "providers/openrouter.env.example",
                   "deploy/discord-local-dispecer.service.example"):
             self.assertIn(f, content)
+
+    def test_role_file_is_local_ignored_and_chmodded_600_always(self) -> None:
+        # #207: rol_agent.info nu mai este urmărit de Git, ci ignorat; primește 600 chiar dacă există deja.
+        content = INSTALL_SH.read_text(encoding="utf-8")
+        self.assertIn("rol_agent.info", GITIGNORE.read_text(encoding="utf-8").splitlines())
+        tracked = subprocess.run(
+            ["git", "-C", str(ROOT_DIR), "ls-files", "--error-unmatch", "rol_agent.info"],
+            capture_output=True,
+        )
+        self.assertNotEqual(tracked.returncode, 0, "rol_agent.info nu trebuie să fie tracked în Git")
+        self.assertIn("grep -qxF 'rol_agent.info' \"$PROJECT_DIR/.gitignore\"", content)
+        self.assertIn(
+            "INNER\nfi\n"
+            "# Mod privat (600) chiar și pe rol existent din instalările vechi (#207); conținutul nu se suprascrie.\n"
+            'chmod 600 "$PROJECT_DIR/rol_agent.info"',
+            content,
+        )
+
+    def _run_guard(self, project_dir: Path) -> subprocess.CompletedProcess[str]:
+        installer = INSTALL_SH.read_text(encoding="utf-8")
+        fn = installer.split("assert_secrets_untracked() {", 1)[1].split("\n}\n", 1)[0]
+        script = "assert_secrets_untracked() {" + fn + "\n}\nassert_secrets_untracked"
+        return subprocess.run(
+            ["bash", "-c", script],
+            cwd=project_dir,
+            env={"PATH": "/usr/bin:/bin"},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_guard_rejects_role_file_tracked_in_git(self) -> None:
+        # #207: installerul refuză să ruleze dacă rol_agent.info e încă în indexul Git.
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            subprocess.run(["git", "init", "-q", "-b", "main"], cwd=d, check=True)
+            (d / "rol_agent.info").write_text("rol privat\n", encoding="utf-8")
+            self.assertEqual(self._run_guard(d).returncode, 0)
+            subprocess.run(["git", "add", "rol_agent.info"], cwd=d, check=True)
+            blocked = self._run_guard(d)
+            self.assertNotEqual(blocked.returncode, 0)
+            self.assertIn("rol_agent.info", blocked.stderr)
+            self.assertIn("git rm --cached rol_agent.info", blocked.stderr)
+
+    def test_readme_role_migration_block_preserves_custom_role(self) -> None:
+        # #207: blocul exact din README mută rolul în mktemp, face git pull (untrack) și îl restaurează.
+        readme = (ROOT_DIR / "README.md").read_text(encoding="utf-8")
+        block = next(
+            part.split("```", 1)[0]
+            for part in readme.split("```bash\n")[1:]
+            if "rol_agent.XXXXXX" in part
+        )
+        git_env = {
+            "PATH": "/usr/bin:/bin",
+            "GIT_AUTHOR_NAME": "t",
+            "GIT_AUTHOR_EMAIL": "t@t",
+            "GIT_COMMITTER_NAME": "t",
+            "GIT_COMMITTER_EMAIL": "t@t",
+        }
+
+        def git(*args: str, cwd: Path) -> subprocess.CompletedProcess[str]:
+            return subprocess.run(
+                ["git", "-c", "commit.gpgsign=false", *args],
+                cwd=cwd,
+                env=git_env,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "tmp").mkdir()
+            remote = root / "remote.git"
+            seed = root / "seed"
+            subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(remote)], env=git_env, check=True)
+            subprocess.run(["git", "clone", "-q", str(remote), str(seed)], env=git_env, check=True)
+            (seed / "rol_agent.info").write_text("rol implicit\n", encoding="utf-8")
+            (seed / ".gitignore").write_text(".env\n", encoding="utf-8")
+            git("add", "-A", cwd=seed)
+            git("commit", "-qm", "base", cwd=seed)
+            git("push", "-q", "origin", "main", cwd=seed)
+
+            # Commitul care scoate rol_agent.info din tracking (ca fixul #207).
+            git("rm", "-q", "--cached", "rol_agent.info", cwd=seed)
+            (seed / ".gitignore").write_text(".env\nrol_agent.info\n", encoding="utf-8")
+            git("add", ".gitignore", cwd=seed)
+            git("commit", "-qm", "untrack role", cwd=seed)
+            git("push", "-q", "origin", "main", cwd=seed)
+
+            for custom in ("Rol personalizat dummy-01!\n", "rol implicit\n"):
+                with self.subTest(custom=custom):
+                    clone = root / ("clone-custom" if custom.startswith("Rol") else "clone-default")
+                    subprocess.run(["git", "clone", "-q", str(remote), str(clone)], env=git_env, check=True)
+                    # Simulăm instalarea veche pe branch-ul main (un commit în urma origin/main).
+                    git("reset", "-q", "--hard", "HEAD~1", cwd=clone)
+                    (clone / "rol_agent.info").write_text(custom, encoding="utf-8")
+                    script = "\n".join(
+                        line for line in block.strip().splitlines()
+                        if not line.startswith("cd ")
+                    )
+                    run_env = {**git_env, "TMPDIR": str(root / "tmp")}
+                    r = subprocess.run(
+                        ["bash", "-c", script], cwd=clone, env=run_env,
+                        capture_output=True, text=True, check=False,
+                    )
+                    self.assertEqual(r.returncode, 0, r.stderr)
+                    self.assertIn("Fast-forward", r.stdout)
+                    self.assertEqual(
+                        git("rev-parse", "HEAD", cwd=clone).stdout.strip(),
+                        git("rev-parse", "origin/main", cwd=clone).stdout.strip(),
+                    )
+                    self.assertEqual(
+                        (clone / "rol_agent.info").read_text(encoding="utf-8"), custom
+                    )
+                    self.assertEqual(
+                        oct((clone / "rol_agent.info").stat().st_mode & 0o777), "0o600"
+                    )
+                    self.assertEqual(git("status", "--porcelain", cwd=clone).stdout.strip(), "")
+                    self.assertEqual(list((root / "tmp").iterdir()), [], "backup temporar necurățat")
+
+    def test_readme_role_migration_restores_role_when_pull_fails(self) -> None:
+        # #207: dacă git pull eșuează (ex. conflict în alt fișier), rolul local rămâne pe disc intact.
+        readme = (ROOT_DIR / "README.md").read_text(encoding="utf-8")
+        block = next(
+            part.split("```", 1)[0]
+            for part in readme.split("```bash\n")[1:]
+            if "rol_agent.XXXXXX" in part
+        )
+        git_env = {
+            "PATH": "/usr/bin:/bin",
+            "GIT_AUTHOR_NAME": "t",
+            "GIT_AUTHOR_EMAIL": "t@t",
+            "GIT_COMMITTER_NAME": "t",
+            "GIT_COMMITTER_EMAIL": "t@t",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            remote = root / "remote.git"
+            seed = root / "seed"
+            subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(remote)], env=git_env, check=True)
+            subprocess.run(["git", "clone", "-q", str(remote), str(seed)], env=git_env, check=True)
+            (seed / "rol_agent.info").write_text("rol implicit\n", encoding="utf-8")
+            (seed / "other.txt").write_text("v1\n", encoding="utf-8")
+            subprocess.run(["git", "add", "-A"], cwd=seed, env=git_env, check=True)
+            subprocess.run(
+                ["git", "-c", "commit.gpgsign=false", "commit", "-qm", "base"],
+                cwd=seed, env=git_env, check=True,
+            )
+            subprocess.run(["git", "push", "-q", "origin", "main"], cwd=seed, env=git_env, check=True)
+
+            clone = root / "clone"
+            subprocess.run(["git", "clone", "-q", str(remote), str(clone)], env=git_env, check=True)
+            # Modificare locală necomisă în alt fișier, care ar fi suprascrisă de upstream → pull eșuează.
+            (seed / "other.txt").write_text("v2 upstream\n", encoding="utf-8")
+            subprocess.run(["git", "add", "other.txt"], cwd=seed, env=git_env, check=True)
+            subprocess.run(
+                ["git", "-c", "commit.gpgsign=false", "commit", "-qm", "up2"],
+                cwd=seed, env=git_env, check=True,
+            )
+            subprocess.run(["git", "push", "-q", "origin", "main"], cwd=seed, env=git_env, check=True)
+            (clone / "other.txt").write_text("v2 local necomis\n", encoding="utf-8")
+            (clone / "rol_agent.info").write_text("rol meu custom\n", encoding="utf-8")
+
+            r = subprocess.run(
+                ["bash", "-c", block], cwd=clone,
+                env={**git_env, "TMPDIR": str(root)}, capture_output=True, text=True, check=False,
+            )
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("git pull a eșuat", r.stderr)
+            self.assertEqual((clone / "rol_agent.info").read_text(encoding="utf-8"), "rol meu custom\n")
+            self.assertEqual(list(root.glob("rol_agent.*")), [], "backup temporar necurățat la eroare")
 
     def test_installer_restarts_service_after_upgrade(self) -> None:
         # #95: enable --now nu repornește un serviciu deja activ; upgrade-ul
