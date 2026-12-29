@@ -197,12 +197,16 @@ async def decrypt(
     identity = safe_path(raw_identity)
     out = safe_path(raw_out)
     _prepare_file(out)
+    tmp = out.with_name(f".{out.name}.tmp")
+    tmp.unlink(missing_ok=True)
     result = await run_argv(
-        decrypt_args(identity, out), stdin=ciphertext, secrets=secrets
+        decrypt_args(identity, tmp), stdin=ciphertext, secrets=secrets
     )
     if not result.ok:
-        out.unlink(missing_ok=True)
+        tmp.unlink(missing_ok=True)
         return result
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, out)
     os.chmod(out, 0o600)
     rel = out.relative_to(ROOT_DIR).as_posix()
     return ToolResult(True, f"✅ Decriptat în {rel} (conținutul nu e afișat).")
