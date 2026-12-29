@@ -715,7 +715,7 @@ touch "$PROJECT_DIR/security/__init__.py"
 
 # Modulele security/ și providers/*.py sunt sursa de adevăr din repo.
 # install.sh nu le suprascrie; verificăm doar prezența pe instalări incomplete.
-for required in discord-agent.py security/config.py security/env.py security/allowlist.py security/redaction.py security/resource_guards.py providers/groq.py providers/base.py providers/openrouter.py providers/fallback.py commands/dispatch.py commands/__init__.py commands/registry.py commands/help.py commands/check.py commands/task.py commands/github.py commands/update_llms.py tools/__init__.py tools/github.py tools/age.py; do
+for required in discord-agent.py security/config.py security/env.py security/allowlist.py security/redaction.py security/resource_guards.py providers/groq.py providers/base.py providers/openrouter.py providers/fallback.py commands/dispatch.py commands/__init__.py commands/registry.py commands/help.py commands/check.py commands/task.py commands/github.py commands/update_llms.py commands/version.py tools/__init__.py tools/github.py tools/age.py; do
     if [ ! -f "$PROJECT_DIR/$required" ]; then
         echo "⚠️  Lipsă: $required (repo incomplet). Re-clonează repository-ul sau restaurează fișierul."
     fi

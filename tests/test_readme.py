@@ -33,6 +33,7 @@ class ReadmeDriftTests(unittest.TestCase):
         self.assertIn("| `!task <cerere>` |", README)
         self.assertIn("| `!update-llms` |", README)
         self.assertIn("| `!github <cerere>` |", README)
+        self.assertIn("| `!version` |", README)
         # #203: sintaxa cu mențiunea botului este documentată.
         self.assertIn("`@bot !check`", README)
         # #139: MAX_OUTPUT_TOKENS e validat în cod, nu doar menționat.
@@ -60,7 +61,7 @@ class ReadmeDriftTests(unittest.TestCase):
         ):
             self.assertNotIn(stale, COMMANDS_README)
 
-        for module in ("help", "check", "task", "github", "update_llms"):
+        for module in ("help", "check", "task", "github", "update_llms", "version"):
             imported = importlib.import_module(f"commands.{module}")
             self.assertTrue(callable(getattr(imported, "register", None)))
             self.assertIn(f"from commands import {module} as {module}_cmd", COMMANDS_README)

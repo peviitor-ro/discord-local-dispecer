@@ -498,5 +498,112 @@ class CheckCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("🔁 Ordine fallback: OpenRouter → Groq", reply)
 
 
+class VersionCommandTests(unittest.IsolatedAsyncioTestCase):
+    """!version (#202): fără LLM, fără rețea, sursă unică pyproject.toml, cooldown și fallbackuri."""
+
+    def setUp(self) -> None:
+        self.registry = CommandRegistry()
+
+    def _register(self, *, cooldown=None, root_dir=None):
+        from commands.version import ROOT_DIR, register as register_version
+
+        kwargs = {}
+        if root_dir is not None:
+            kwargs["root_dir"] = root_dir
+        register_version(self.registry, cooldown=cooldown, **kwargs)
+        return self.registry.get("version"), ROOT_DIR
+
+    async def test_version_matches_pyproject_and_instance_identity(self) -> None:
+        import platform
+        import socket
+        import tomllib
+
+        from providers.fallback import PROVIDER_ORDER
+
+        cmd, root_dir = self._register()
+        reply = await cmd.handler("!version")
+        with (root_dir / "pyproject.toml").open("rb") as fh:
+            expected_version = tomllib.load(fh)["project"]["version"]
+        self.assertIn(f"🏷️ Bridge: v{expected_version}", reply)
+        self.assertIn(f"Folder: {root_dir.name} · Serviciu: {root_dir.name}.service", reply)
+        self.assertNotIn(str(root_dir), reply)
+        self.assertIn(socket.gethostname(), reply)
+        self.assertIn(platform.python_version(), reply)
+        labels = {"openrouter": "OpenRouter", "groq": "Groq"}
+        expected_fallback = " → ".join(labels.get(name, name) for name in PROVIDER_ORDER)
+        self.assertIn(f"🔁 Fallback LLM: {expected_fallback}", reply)
+
+    async def test_version_respects_cooldown(self) -> None:
+        cmd, _ = self._register(cooldown=Cooldown(60.0))
+        self.assertIn("🏷️ Bridge:", await cmd.handler("!version"))
+        self.assertEqual(await cmd.handler("!version"), "")
+
+    async def test_version_missing_or_corrupt_pyproject_does_not_crash(self) -> None:
+        for content in (None, "[project\nversion=", "project = 5", '[project]\nversion = ""'):
+            with self.subTest(content=content), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp) / "bridge-test"
+                root.mkdir()
+                if content is not None:
+                    (root / "pyproject.toml").write_text(content, encoding="utf-8")
+                cmd, _ = self._register(root_dir=root)
+                reply = await cmd.handler("!version")
+                self.assertIn("🏷️ Bridge: necunoscută", reply)
+                self.assertIn("Folder: bridge-test · Serviciu: bridge-test.service", reply)
+                self.assertNotIn(str(root), reply)
+                self.assertIn("Commit: indisponibil", reply)
+
+    async def test_git_errors_timeout_and_stderr_never_leak(self) -> None:
+        import subprocess
+
+        for is_error, outcome in (
+            (True, subprocess.TimeoutExpired(cmd="git", timeout=2)),
+            (True, OSError("git missing")),
+            (False, subprocess.CompletedProcess(["git"], returncode=128, stdout="", stderr="fatal secret")),
+        ):
+            with self.subTest(outcome=type(outcome).__name__):
+                mock_kwargs = {"side_effect" if is_error else "return_value": outcome}
+                with patch("commands.version.subprocess.run", **mock_kwargs):
+                    from commands.version import build_version_text
+
+                    reply = build_version_text(root_dir=Path("/tmp"))
+                self.assertIn("Commit: indisponibil", reply)
+                self.assertNotIn("fatal secret", reply)
+                self.assertNotIn("git missing", reply)
+
+    async def test_git_describe_output_is_sanitized(self) -> None:
+        import subprocess
+
+        long_tag = "v" + ("x" * 120) + "\nlinie injectată\n"
+        fake = subprocess.CompletedProcess(["git"], returncode=0, stdout=long_tag, stderr="")
+        with patch("commands.version.subprocess.run", return_value=fake) as run_mock:
+            from commands.version import build_version_text
+
+            reply = build_version_text(root_dir=Path("/tmp"))
+        self.assertNotIn("linie injectată", reply)
+        self.assertNotIn(("x" * 81), reply)
+        kwargs = run_mock.call_args.kwargs
+        self.assertEqual(kwargs.get("timeout"), 2)
+        self.assertNotIn("shell", kwargs)
+
+    async def test_registered_in_build_command_registry_and_listed_in_help(self) -> None:
+        import importlib.util
+
+        from pathlib import Path as P
+
+        spec = importlib.util.spec_from_file_location(
+            "discord_agent_for_version_test", P(__file__).resolve().parents[1] / "discord-agent.py"
+        )
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        from security.resource_guards import ResourceLimits
+
+        registry = module.build_command_registry("", ResourceLimits(), Cooldown(0))
+        self.assertIn("version", registry.list_names())
+        help_cmd = registry.get("help")
+        help_text = await help_cmd.handler("!help")
+        self.assertIn("!version — arată versiunea", help_text)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -32,6 +32,7 @@ from commands.github import register as register_github
 from commands.registry import Command, CommandRegistry
 from commands.task import register as register_task
 from commands.update_llms import register as register_update_llms
+from commands.version import register as register_version
 from providers.base import ProviderResponse
 from providers.fallback import generate as fallback_generate, close_clients
 from providers import groq, openrouter
@@ -71,7 +72,7 @@ def build_command_registry(
     cooldown: Cooldown,
     provider_call: Callable[[str], Awaitable[ProviderResponse]] = fallback_generate,
 ) -> CommandRegistry:
-    """Construiește registry-ul cu !help, !check, !task, !github și !update-llms (#105, #107, #111)."""
+    """Construiește registry-ul cu !help, !check, !task, !github, !update-llms și !version."""
     registry = CommandRegistry()
     register_help(registry, role_text, secrets=secrets, cooldown=cooldown)
     register_github(
@@ -111,6 +112,7 @@ def build_command_registry(
         secrets=secrets,
         logger=logger,
     )
+    register_version(registry, cooldown=cooldown)
     return registry
 
 

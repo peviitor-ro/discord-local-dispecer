@@ -13,6 +13,7 @@ Pachetul `commands/` conține logica de **interpretare, verificare și distribui
 | `task.py` | `register()`: comanda `!task <cerere>` — rulează promptul prin `opencode run --auto`, cu fallback automat la `kilo run --auto` la limită zilnică sau CLI lipsă (#107, #108), folosind rolul din `rol_agent.info` + instrucțiunile tool-urilor din `tools/github.py` și `tools/age.py` (#117). Ordinea/activarea providerilor vine din `TASK_PROVIDERS` (`.env`, #110); mediul subprocesselor e filtrat prin `task_env()` (#142). Trecând prin `dispatch_message`, primește aceleași gărzi; dacă tot lanțul e limitat, întoarce `429` → mesaj sigur. `provider_call` e injectabil, deci testabil fără subprocess real. |
 | `github.py` | `register()`: comanda `!github <cerere>` — acțiuni GitHub prin providerii configurați din `TASK_PROVIDERS` (OpenCode → Kilo) cu fallback final la `agy` (Antigravity CLI) la limită zilnică / CLI lipsă (#111, #120). Folosește `build_task_prompt` (rol + instrucțiunile `tools/github.py`) și trece prin `dispatch_message` (cooldown, trunchiere, redacție, paginare). `provider_call`/`chain` sunt injectabile, deci testabil fără subprocess. |
 | `update_llms.py` | `register()`: comanda `!update-llms` (#105) — interoghează catalogul live Groq/OpenRouter și actualizează doar linia `GROQ_MODEL` / `OPENROUTER_MODEL` când modelul configurat e deprecat; cheile și restul fișierului rămân intacte, iar pe eroare de catalog configurația nu e atinsă. Clientul HTTP și căile `.env` sunt injectabile, deci testabil fără rețea. |
+| `version.py` | `register()`: comanda `!version` (#202) — afișează versiunea din `pyproject.toml` (`tomllib`, fără constantă duplicată), `git describe --tags --always` (timeout 2s, fără shell), folderul (`ROOT_DIR.name`) și serviciul (`<folder>.service`), hostname-ul, versiunea Python și `PROVIDER_ORDER`. Nu apelează LLM și nu face rețea, nu afișează căi complete sau `.env`, respectă cooldown-ul (ca `!help`) și e testabilă cu `root_dir` injectabil / `subprocess.run` mockuit. |
 | `__init__.py` | Marchează pachetul Python. |
 
 ## La ce e bun
@@ -48,6 +49,7 @@ from commands import github as github_cmd
 from commands import help as help_cmd
 from commands import task as task_cmd
 from commands import update_llms as update_llms_cmd
+from commands import version as version_cmd
 
 help_cmd.register(registry, role_text, secrets=secrets, cooldown=cooldown)
 check_cmd.register(
@@ -62,6 +64,7 @@ check_cmd.register(
 task_cmd.register(registry, role_text=role_text, cooldown=cooldown, limits=limits, secrets=secrets, logger=logger)
 github_cmd.register(registry, role_text=role_text, cooldown=cooldown, limits=limits, secrets=secrets, logger=logger)
 update_llms_cmd.register(registry, cooldown=cooldown, limits=limits, secrets=secrets, logger=logger)
+version_cmd.register(registry, cooldown=cooldown)
 # aici se adaugă și comanda nouă: my_cmd.register(registry, ...)
 ```
 

@@ -82,6 +82,7 @@ class InstallScriptTests(unittest.TestCase):
         self.assertNotIn("raw.githubusercontent.com", fn)
         for required in (
             "commands/task.py", "commands/github.py", "commands/update_llms.py",
+            "commands/version.py",
             "tools/__init__.py", "tools/github.py", "tools/age.py",
         ):
             self.assertIn(required, content)
