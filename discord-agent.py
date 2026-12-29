@@ -52,7 +52,6 @@ OPENROUTER_ENV = ROOT_DIR / "providers" / "openrouter.env"
 ROLE_FILE = ROOT_DIR / "rol_agent.info"
 
 secrets = SecretRegistry.from_env(MAIN_ENV, GROQ_ENV, OPENROUTER_ENV)
-configure_safe_logging(secrets)
 logger = logging.getLogger("discord_bridge")
 
 
@@ -259,6 +258,7 @@ def _handle_fatal(exc: BaseException) -> None:
 
 
 async def main() -> None:
+    configure_safe_logging(secrets)
     env = dotenv_values(MAIN_ENV)
     token = (env.get("DISCORD_TOKEN") or "").strip()
     del env

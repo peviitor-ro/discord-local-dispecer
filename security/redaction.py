@@ -150,18 +150,30 @@ def install_safe_record_factory(registry: SecretRegistry) -> None:
 
 
 def configure_safe_logging(registry: SecretRegistry, level: int = logging.INFO) -> SecretRedactionFilter:
-    """Activează redactarea globală și pe root logger + toate handler-ele curente."""
+    """Activează redactarea globală și pe root logger + toate handler-ele curente.
+
+    Idempotent: elimină filtrele ``SecretRedactionFilter`` instalate anterior
+    (pe root și pe handler-e) înainte de re-adaugare, astfel încât reconfigurarea
+    nu acumulează filtre duplicate.
+    """
     install_safe_record_factory(registry)
     logging.basicConfig(level=level)
     log_filter = SecretRedactionFilter(registry)
     root = logging.getLogger()
     root.setLevel(level)
+
+    # Elimină filtrele instalate anterior de această funcție.
+    root.filters = [f for f in root.filters if not isinstance(f, SecretRedactionFilter)]
+    for handler in root.handlers:
+        handler.filters = [f for f in handler.filters if not isinstance(f, SecretRedactionFilter)]
+
     root.addFilter(log_filter)
     for handler in root.handlers:
         handler.addFilter(log_filter)
     for candidate in logging.Logger.manager.loggerDict.values():
         if isinstance(candidate, logging.Logger):
             for handler in candidate.handlers:
+                handler.filters = [f for f in handler.filters if not isinstance(f, SecretRedactionFilter)]
                 handler.addFilter(log_filter)
     return log_filter
 
