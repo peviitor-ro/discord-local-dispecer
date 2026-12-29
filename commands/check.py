@@ -10,10 +10,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import shutil
 import time
 from typing import Awaitable, Callable
 
 from commands.dispatch import DispatchResult, dispatch_message
+from commands.task import find_cli
 from commands.registry import Command, CommandRegistry
 from providers.base import PROVIDER_NOT_CONFIGURED_MESSAGE, ProviderResponse, max_retry_after
 from providers.fallback import PROVIDER_ORDER
@@ -116,6 +118,12 @@ async def _probe_all(
             lines.append(f"❌ {label}: eșec ({latency_ms} ms)")
 
     lines.extend([""] + _config_section())
+
+    cli_parts = []
+    for name in ("opencode", "kilo", "agy"):
+        cli_parts.append(f"{name} {'✅' if find_cli(name) else '❌'}")
+    cli_parts.append(f"gh {'✅' if shutil.which('gh') else '❌'}")
+    lines.append("🛠️ CLI: " + " | ".join(cli_parts))
 
     lines.extend(["", "🛡️ Securitate: allowlist strict, redacție secrete, gărzi de resurse", f"   • Cooldown: {cooldown_seconds}s", f"   • Input max: {max_input_chars} caractere", "", "💬 Răspuns de test:"])
     if winner_text:
