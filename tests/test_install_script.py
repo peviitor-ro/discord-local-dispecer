@@ -454,9 +454,11 @@ class InstallScriptTests(unittest.TestCase):
             service = d / "deploy" / "test-bridge.service"
             template.write_text("[Service]\nExecStart=/bin/true\n", encoding="utf-8")
             script = (
+                "set -euo pipefail\n"
                 f"umask 077\n"
-                f"chmod 700 {d / 'deploy'}\n"
-                f"SERVICE_TEMPLATE={template}\nSERVICE_FILE={service}\n"
+                f'PROJECT_DIR="{d}"\n'
+                f'chmod 700 "{d / "deploy"}"\n'
+                f'SERVICE_TEMPLATE="{template}"\nSERVICE_FILE="{service}"\n'
                 f'cat "$SERVICE_TEMPLATE" > "$SERVICE_FILE"\n'
                 + tail
             )

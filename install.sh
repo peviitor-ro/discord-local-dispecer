@@ -840,7 +840,7 @@ else
     echo "      care instalează și pornește automat serviciul systemd."
     echo "   2. Validează: uv run tests/check_config.py"
     echo "   Sau activează manual:"
-    echo "      sudo cp $SERVICE_FILE /etc/systemd/system/"
+    echo "      sudo install -m 644 $SERVICE_FILE /etc/systemd/system/"
     echo "      sudo systemctl daemon-reload && sudo systemctl enable --now $SERVICE_NAME"
 fi
 echo "=================================================="
