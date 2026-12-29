@@ -15,6 +15,7 @@ from commands.dispatch import DISCORD_MAX_CHARS, split_for_discord
 from commands.github import github_chain, register as register_github, run_agy, run_github_chain
 from commands.help import register as register_help
 from commands.registry import Command, CommandRegistry
+from commands.task import CliLimitRegistry
 from providers.groq import ProviderResponse
 from providers.openrouter import DEFAULT_FREE_MODELS
 from security.redaction import REDACTED, SecretRegistry
@@ -188,6 +189,97 @@ class GithubCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result.ok)
         self.assertNotIn(FAKE_KEY, result.text)
         self.assertIn(REDACTED, result.text)
+
+    async def test_run_github_chain_respects_limit_registry_and_shared_skip(self) -> None:
+        # #214: același registru partajat cu !task sare peste CLI-urile deja limitate (ex. opencode).
+        reg = CliLimitRegistry(None, secrets=self.secrets)
+        reg.record_limit("opencode", reason="limită din !task", retry_after=300.0)
+        calls: list[str] = []
+
+        async def fake_opencode(prompt: str, **kwargs) -> ProviderResponse:
+            calls.append("opencode")
+            return ProviderResponse(ok=True, text="oc", provider="opencode")
+
+        async def fake_kilo(prompt: str, **kwargs) -> ProviderResponse:
+            calls.append("kilo")
+            return ProviderResponse(ok=False, error="kilo nu este instalat")
+
+        async def fake_agy(prompt: str, **kwargs) -> ProviderResponse:
+            calls.append("agy")
+            return ProviderResponse(ok=True, text="agy ok", provider="agy")
+
+        with patch.dict(
+            "commands.github.GITHUB_RUNNERS",
+            {"opencode": fake_opencode, "kilo": fake_kilo, "agy": fake_agy},
+        ):
+            result = await run_github_chain(
+                "list repo", chain=("opencode", "kilo", "agy"), limit_registry=reg
+            )
+            self.assertTrue(result.ok)
+            self.assertEqual(calls, ["kilo", "agy"])  # opencode a fost sărit complet
+            self.assertTrue(reg.is_limited("opencode"))
+
+            # Și agy lovește limita → îl reținem și nu îl mai reîncercăm la următoarea comandă.
+        async def limited_agy(prompt: str, **kwargs) -> ProviderResponse:
+            calls.append("agy-429")
+            return ProviderResponse(
+                ok=False, error="rate-limit: quota exceeded", status_code=429, retry_after=600.0
+            )
+
+        with patch.dict(
+            "commands.github.GITHUB_RUNNERS",
+            {"kilo": fake_kilo, "agy": limited_agy},
+        ):
+            await run_github_chain("list repo", chain=("kilo", "agy"), limit_registry=reg)
+            self.assertTrue(reg.is_limited("agy"))
+            self.assertEqual(reg.get("agy")["retry_after"], 600.0)  # type: ignore[index]
+
+            calls.clear()
+            r_blocked = await run_github_chain(
+                "list repo", chain=("kilo", "agy"), limit_registry=reg
+            )
+            # kilo lipsește (nu e limită), agy e sărit din registru → kilo e singurul apelat, iar rezultatul e 429.
+            self.assertFalse(r_blocked.ok)
+            self.assertEqual(r_blocked.status_code, 429)
+            self.assertIsNone(r_blocked.retry_after)
+            self.assertEqual(calls, ["kilo"])
+
+        # Verificare separată curată: toți providerii din chain sunt săriți → niciun runner apelat.
+        reg2 = CliLimitRegistry(None)
+        reg2.record_limit("opencode")
+        reg2.record_limit("agy")
+
+        async def should_not_run(prompt: str, **kwargs) -> ProviderResponse:
+            raise AssertionError("runner nu trebuia apelat pentru CLI limitat")
+
+        with patch.dict(
+            "commands.github.GITHUB_RUNNERS",
+            {"opencode": should_not_run, "agy": should_not_run},
+        ):
+            blocked = await run_github_chain(
+                "x", chain=("opencode", "agy"), limit_registry=reg2
+            )
+        self.assertFalse(blocked.ok)
+        self.assertEqual(blocked.status_code, 429)
+        self.assertIsNone(blocked.retry_after)
+
+    async def test_run_agy_rate_limit_preserves_reason_and_retry_after(self) -> None:
+        # #214: motivul și retry-after de la agy nu se mai pierd în șirul generic "rate-limit".
+        class FakeProc:
+            returncode = 1
+
+            async def communicate(self):
+                return (b"Error: quota exceeded for model; retry-after: 60", b"")
+
+        with patch("commands.github.find_cli", return_value="/usr/local/bin/agy"), patch(
+            "commands.github.asyncio.create_subprocess_exec",
+            side_effect=lambda *a, **kw: FakeProc(),
+        ):
+            result = await run_agy("clone repo X", secrets=self.secrets)
+        self.assertFalse(result.ok)
+        self.assertEqual(result.status_code, 429)
+        self.assertIn("quota exceeded", result.error or "")
+        self.assertEqual(result.retry_after, 60.0)
 
     def test_github_chain_respects_configured_providers(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

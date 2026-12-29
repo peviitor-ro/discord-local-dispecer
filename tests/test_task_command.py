@@ -16,7 +16,9 @@ from commands.task import (
     ROOT_DIR,
     TASK_CHAIN,
     TASK_INSTRUCTIONS,
+    CliLimitRegistry,
     build_task_prompt,
+    extract_retry_after_seconds,
     find_cli,
     find_opencode,
     load_task_chain,
@@ -677,6 +679,235 @@ class TaskProviderConfigTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(created), 3)
         for proc in created:
             self.assertEqual(proc.returncode, -signal.SIGKILL)
+
+
+class CliLimitRegistryTests(unittest.IsolatedAsyncioTestCase):
+    """#214: memoria limitelor CLI (skip în lanț, persistență, curățare la succes)."""
+
+    def setUp(self) -> None:
+        self.logger = logging.getLogger("test_cli_limits")
+        self.logger.addHandler(logging.NullHandler())
+        self.secrets = SecretRegistry([FAKE_KEY])
+
+    def _clock_box(self, start: float = 1_000_000.0) -> tuple[list[float], object]:
+        box = [start]
+
+        def clock() -> float:
+            return box[0]
+
+        return box, clock
+
+    def test_record_expiry_and_success_clears(self) -> None:
+        box, clock = self._clock_box()
+        reg = CliLimitRegistry(None, secrets=self.secrets, clock=clock)
+        self.assertFalse(reg.is_limited("opencode"))
+        self.assertIsNone(reg.get("opencode"))
+
+        reg.record_limit("opencode", reason=f"Free usage limit reached {FAKE_KEY}")
+        entry = reg.get("opencode")
+        self.assertIsNotNone(entry)
+        assert entry is not None
+        self.assertNotIn(FAKE_KEY, entry["reason"])
+        self.assertIn(REDACTED, entry["reason"])
+        self.assertIsNone(entry["retry_after"])
+        self.assertTrue(reg.is_limited("opencode"))
+        self.assertAlmostEqual(reg.remaining_seconds("opencode"), 15 * 60.0, delta=0.01)
+
+        box[0] += 15 * 60.0 - 1
+        self.assertTrue(reg.is_limited("opencode"))
+        box[0] += 2  # după backoff-ul implicit de 15 min se reîncearcă
+        self.assertFalse(reg.is_limited("opencode"))
+        self.assertIsNotNone(reg.get("opencode"))  # ultima limită rămâne vizibilă istoric
+
+        reg.record_limit("opencode")
+        reg.record_success("opencode")
+        self.assertIsNone(reg.get("opencode"))
+        reg.record_limit("cli-necunoscut")
+        self.assertIsNone(reg.get("cli-necunoscut"))
+
+    def test_persistence_0600_reload_and_corrupt_file(self) -> None:
+        import json
+        import stat
+        import tempfile
+
+        box, clock = self._clock_box()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / ".opencode-data" / "cli-limits.json"
+            reg1 = CliLimitRegistry(path, secrets=self.secrets, clock=clock)
+            self.assertFalse(path.exists())  # simpla construire nu scrie pe disc
+
+            reg1.record_limit("kilo", reason=f"quota exceeded {FAKE_KEY}")
+            self.assertTrue(path.exists())
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+            raw_text = path.read_text(encoding="utf-8")
+            self.assertNotIn(FAKE_KEY, raw_text)
+            self.assertIn(REDACTED, raw_text)
+            self.assertIn("kilo", json.loads(raw_text))
+
+            # Instanță nouă (simulează repornirea botului): vede limita de pe disc.
+            reg2 = CliLimitRegistry(path, secrets=self.secrets, clock=clock)
+            self.assertTrue(reg2.is_limited("kilo"))
+
+            # Actualizare făcută de altă instanță → reîncărcare la schimbarea mtime.
+            reg1.record_limit("agy", reason="rate limit exceeded", retry_after=60.0)
+            self.assertTrue(reg2.is_limited("agy"))
+            self.assertEqual(reg2.get("agy")["retry_after"], 60.0)  # type: ignore[index]
+            reg1.record_success("kilo")
+            self.assertFalse(reg2.is_limited("kilo"))
+
+            # Fișier corupt → pornește gol fără excepții.
+            path.write_text("{nu este json", encoding="utf-8")
+            reg3 = CliLimitRegistry(path, clock=clock)
+            self.assertFalse(reg3.is_limited("agy"))
+            self.assertFalse(reg3.is_limited("kilo"))
+
+            # Intrări malformate sau CLI necunoscut sunt ignorate individual.
+            path.write_text(
+                json.dumps(
+                    {
+                        "opencode": {"limited_at": "bad"},
+                        "evil-cli": {"limited_at": box[0]},
+                        "kilo": {"limited_at": box[0], "retry_after": -5},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            reg4 = CliLimitRegistry(path, clock=clock)
+            self.assertFalse(reg4.is_limited("opencode"))
+            self.assertIsNone(reg4.get("evil-cli"))
+            self.assertTrue(reg4.is_limited("kilo"))
+
+    def test_extract_retry_after_seconds_only_explicit_durations(self) -> None:
+        self.assertEqual(extract_retry_after_seconds("HTTP 429 retry-after: 30"), 30.0)
+        self.assertEqual(extract_retry_after_seconds('{"retryAfter": 45}'), 45.0)
+        self.assertEqual(extract_retry_after_seconds("retry-after: 2m"), 120.0)
+        self.assertEqual(extract_retry_after_seconds("Please try again in 3 minutes"), 180.0)
+        self.assertEqual(extract_retry_after_seconds("try again in 1 hour"), 3600.0)
+        self.assertIsNone(extract_retry_after_seconds("Free usage limit reached"))
+        self.assertIsNone(extract_retry_after_seconds("retry-after: 0"))
+        self.assertIsNone(extract_retry_after_seconds("retry-after: 999999999"))
+
+    async def test_chain_skips_limited_retries_after_expiry_and_clears_on_success(self) -> None:
+        from unittest.mock import AsyncMock, patch
+
+        import commands.task as task_module
+
+        box, clock = self._clock_box()
+        reg = CliLimitRegistry(None, clock=clock)
+        limited_oc = ProviderResponse(
+            ok=False,
+            error="rate-limit: Free usage limit reached",
+            status_code=429,
+            retry_after=120.0,
+        )
+        ok_oc = ProviderResponse(ok=True, text="oc ok", provider="opencode")
+        ok_ki = ProviderResponse(ok=True, text="kilo ok", provider="kilo")
+
+        oc = AsyncMock(return_value=limited_oc)
+        ki = AsyncMock(return_value=ok_ki)
+        with patch.object(task_module, "run_opencode", oc), \
+             patch.object(task_module, "run_kilo", ki):
+            # Prima comandă: OpenCode lovește limita, Kilo preia.
+            r1 = await run_task_chain("p", limit_registry=reg, secrets=self.secrets)
+            self.assertTrue(r1.ok)
+            self.assertEqual(r1.provider, "kilo")
+            self.assertEqual(oc.await_count, 1)
+            self.assertEqual(ki.await_count, 1)
+            self.assertTrue(reg.is_limited("opencode"))
+
+            # A doua comandă (în fereastra de limită): OpenCode e sărit, nu mai consumă/reîncearcă.
+            r2 = await run_task_chain("p2", limit_registry=reg, secrets=self.secrets)
+            self.assertTrue(r2.ok)
+            self.assertEqual(oc.await_count, 1)
+            self.assertEqual(ki.await_count, 2)
+
+            # După expirarea retry-after (120s) + 1s: OpenCode e reîncercat, merge și curăță marcajul.
+            oc.return_value = ok_oc
+            box[0] += 121.0
+            r3 = await run_task_chain("p3", limit_registry=reg, secrets=self.secrets)
+            self.assertTrue(r3.ok)
+            self.assertEqual(r3.provider, "opencode")
+            self.assertEqual(oc.await_count, 2)
+            self.assertFalse(reg.is_limited("opencode"))
+            self.assertIsNone(reg.get("opencode"))
+
+    async def test_all_limited_returns_429_without_extending_global_cooldown(self) -> None:
+        from unittest.mock import AsyncMock, patch
+
+        import commands.task as task_module
+
+        clock_box, clock = self._clock_box()
+        reg = CliLimitRegistry(None, clock=clock)
+        # Provider raportează un retry_after de 1 oră → nu trebuie să blocheze cooldown-ul botului.
+        reg.record_limit("opencode", reason="daily limit", retry_after=3600.0)
+
+        limited_ki = ProviderResponse(
+            ok=False, error="rate-limit: quota exceeded", status_code=429, retry_after=3600.0
+        )
+        ki = AsyncMock(return_value=limited_ki)
+        oc = AsyncMock(return_value=limited_ki)
+        cooldown = Cooldown(2.0, clock=clock)
+        registry = CommandRegistry()
+        register_task(
+            registry,
+            cooldown=cooldown,
+            limits=ResourceLimits(),
+            secrets=self.secrets,
+            logger=self.logger,
+            chain=("opencode", "kilo"),
+            limit_registry=reg,
+        )
+        cmd = registry.get("task")
+        assert cmd is not None
+
+        with patch.object(task_module, "run_opencode", oc), \
+             patch.object(task_module, "run_kilo", ki):
+            reply1 = await cmd.handler("!task primul")
+            self.assertEqual(reply1, RATE_LIMIT_MESSAGE)
+            self.assertEqual(oc.await_count, 0)  # opencode sărit din registru
+            self.assertEqual(ki.await_count, 1)  # kilo încercat, a dat 429 cu retry_after=3600
+            self.assertTrue(reg.is_limited("kilo"))
+
+            # Imediat al doilea mesaj e blocat de cooldown-ul normal de 2s...
+            self.assertEqual(await cmd.handler("!task imediat"), "")
+            # ...dar după 3s (NU după 3600s!) botul răspunde din nou: cooldown-ul global nu a fost extins.
+            clock_box[0] += 3.0
+            reply3 = await cmd.handler("!task dupa 3s")
+            self.assertEqual(reply3, RATE_LIMIT_MESSAGE)
+            self.assertEqual(oc.await_count, 0)
+            self.assertEqual(ki.await_count, 1)  # ambele sunt în registru → ambele sărite
+
+        # Fără registry (comportament legacy), lanțul nu sare nimic preventiv.
+        oc2 = AsyncMock(return_value=limited_ki)
+        ki2 = AsyncMock(return_value=limited_ki)
+        with patch.object(task_module, "run_opencode", oc2), \
+             patch.object(task_module, "run_kilo", ki2):
+            r_legacy = await run_task_chain("p")
+            self.assertEqual(r_legacy.status_code, 429)
+            self.assertIsNone(r_legacy.retry_after)
+            oc2.assert_awaited_once()
+            ki2.assert_awaited_once()
+
+    async def test_run_opencode_rate_limit_preserves_reason_and_duration(self) -> None:
+        from unittest.mock import patch
+
+        import commands.task as task_module
+
+        class FakeProc:
+            returncode = 1
+
+            async def communicate(self):
+                return (f"Error: Free usage limit reached {FAKE_KEY}; retry-after: 90\n".encode(), b"")
+
+        with patch.object(task_module, "find_opencode", return_value="opencode-stub"), \
+             patch.object(task_module.asyncio, "create_subprocess_exec", return_value=FakeProc()):
+            res = await run_opencode("prompt", secrets=self.secrets)
+        self.assertFalse(res.ok)
+        self.assertEqual(res.status_code, 429)
+        assert res.error is not None
+        self.assertIn("Free usage limit reached", res.error)
+        self.assertNotIn(FAKE_KEY, res.error)
+        self.assertEqual(res.retry_after, 90.0)
 
 
 if __name__ == "__main__":

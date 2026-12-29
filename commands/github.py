@@ -13,7 +13,9 @@ from commands.task import (
     MAIN_ENV,
     RATE_LIMIT_MARKERS,
     TASK_TIMEOUT_SECONDS,
+    CliLimitRegistry,
     build_task_prompt,
+    extract_retry_after_seconds,
     find_cli,
     kill_on_timeout,
     load_task_chain,
@@ -78,7 +80,12 @@ async def run_agy(
     text = secrets.redact(raw) if secrets is not None else raw
     if proc.returncode != 0:
         if any(marker in text.lower() for marker in RATE_LIMIT_MARKERS):
-            return ProviderResponse(ok=False, error="rate-limit", status_code=429)
+            return ProviderResponse(
+                ok=False,
+                error=f"rate-limit: {text[:140]}" if text else "rate-limit",
+                status_code=429,
+                retry_after=extract_retry_after_seconds(text),
+            )
         return ProviderResponse(ok=False, error=text[:200] or friendly_error_message())
     return ProviderResponse(
         ok=True,
@@ -103,22 +110,43 @@ async def run_github_chain(
     env: dict[str, str] | None = None,
     secrets: SecretRegistry | None = None,
     logger: logging.Logger | None = None,
+    limit_registry: CliLimitRegistry | None = None,
 ) -> ProviderResponse:
-    """Rulează lanțul configurat; face fallback doar la limită / CLI lipsă."""
+    """Rulează lanțul configurat; sare peste CLI-urile cu limită activă (#214)."""
     rate_limited = False
+    skipped_limited = False
     for provider in chain:
+        if limit_registry is not None and limit_registry.is_limited(provider):
+            skipped_limited = True
+            if logger is not None:
+                logger.warning(
+                    "Sar peste %s în lanțul GitHub: limită cunoscută (reîncercare peste ~%ds).",
+                    provider,
+                    int(limit_registry.remaining_seconds(provider)),
+                )
+            continue
         response = await GITHUB_RUNNERS[provider](
             prompt, timeout=timeout, cwd=cwd, env=env, secrets=secrets
         )
         if response.ok:
+            if limit_registry is not None:
+                limit_registry.record_success(provider)
             return response
+        if response.status_code == 429 and limit_registry is not None:
+            limit_registry.record_limit(
+                provider,
+                reason=response.error or "rate-limit",
+                retry_after=response.retry_after
+                or extract_retry_after_seconds(response.error or ""),
+            )
         if response.status_code == 429 or (response.error or "").endswith("nu este instalat"):
             rate_limited = rate_limited or response.status_code == 429
             if logger is not None:
                 logger.warning("Fallback de la %s la următorul provider.", provider)
             continue
         return response
-    if rate_limited:
+    if rate_limited or skipped_limited:
+        # Fără retry_after spre dispatch: backoff-ul CLI stă în registru, nu în cooldown-ul global (#214).
         return ProviderResponse(ok=False, error="rate-limit", status_code=429)
     return ProviderResponse(ok=False, error=friendly_error_message())
 
@@ -135,8 +163,12 @@ def register(
     secrets: SecretRegistry,
     logger: logging.Logger,
     dispatch=dispatch_message,
+    limit_registry: CliLimitRegistry | None = None,
 ) -> None:
     active_chain = chain if chain is not None else github_chain(main_env)
+    active_limits = (
+        limit_registry if limit_registry is not None else CliLimitRegistry(None, secrets=secrets)
+    )
 
     async def default_call(prompt: str) -> ProviderResponse:
         return await run_github_chain(
@@ -145,6 +177,7 @@ def register(
             timeout=TASK_TIMEOUT_SECONDS,
             secrets=secrets,
             logger=logger,
+            limit_registry=active_limits,
         )
 
     call = provider_call or default_call

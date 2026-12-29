@@ -8,12 +8,17 @@ Tool-urile GitHub sunt expuse în `tools/github.py` și apelate de agent prin
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import math
 import os
+import re
 import shutil
 import signal
+import tempfile
+import time
 from pathlib import Path
-from typing import Awaitable, Callable
+from typing import Any, Awaitable, Callable
 
 from commands.dispatch import dispatch_message
 from commands.registry import Command, CommandRegistry
@@ -29,6 +34,209 @@ TASK_TIMEOUT_SECONDS = 300.0
 RATE_LIMIT_MARKERS = (
     "daily limit", "quota exceeded", "rate limit exceeded", "usage limit", "limit reached",
 )
+
+# #214: reținerea limitelor CLI între comenzi și reporniri (fișier gitignored, 0600).
+LIMITS_STATE_FILE = ROOT_DIR / ".opencode-data" / "cli-limits.json"
+CLI_LIMIT_NAMES = frozenset({"opencode", "kilo", "agy"})
+DEFAULT_CLI_LIMIT_BACKOFF_SECONDS = 15 * 60.0
+MAX_CLI_LIMIT_BACKOFF_SECONDS = 24 * 3600.0
+
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]+")
+_DURATION_UNIT_SECONDS = {
+    "ms": 0.001,
+    "millisecond": 0.001,
+    "milliseconds": 0.001,
+    "s": 1.0,
+    "sec": 1.0,
+    "secs": 1.0,
+    "second": 1.0,
+    "seconds": 1.0,
+    "m": 60.0,
+    "min": 60.0,
+    "mins": 60.0,
+    "minute": 60.0,
+    "minutes": 60.0,
+    "h": 3600.0,
+    "hour": 3600.0,
+    "hours": 3600.0,
+}
+_RETRY_AFTER_RE = re.compile(
+    r"retry[- _]?after[\"'\s:=]+(\d+(?:\.\d+)?)\s*([a-z]+)?\b",
+    re.IGNORECASE,
+)
+_TRY_AGAIN_RE = re.compile(
+    r"try again in\s+(\d+(?:\.\d+)?)\s*([a-z]+)\b",
+    re.IGNORECASE,
+)
+
+
+def _clean_reason(text: str, secrets: SecretRegistry | None = None) -> str:
+    raw = secrets.redact(text) if secrets is not None else text
+    return " ".join(_CONTROL_CHARS_RE.sub(" ", str(raw)).split())[:200]
+
+
+def _valid_backoff(value: object) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    seconds = float(value)
+    if not math.isfinite(seconds) or seconds <= 0 or seconds > MAX_CLI_LIMIT_BACKOFF_SECONDS:
+        return None
+    return seconds
+
+
+def extract_retry_after_seconds(text: str) -> float | None:
+    """Extrage doar durate explicite date de provider (retry-after / try again in), în secunde."""
+    for pattern in (_RETRY_AFTER_RE, _TRY_AGAIN_RE):
+        match = pattern.search(text or "")
+        if not match:
+            continue
+        unit = (match.group(2) or "s").lower()
+        factor = _DURATION_UNIT_SECONDS.get(unit)
+        if factor is None:
+            continue
+        seconds = _valid_backoff(float(match.group(1)) * factor)
+        if seconds is not None:
+            return seconds
+    return None
+
+
+class CliLimitRegistry:
+    """Registru persistent al limitelor CLI (#214).
+
+    Cu `state_path=None` rulează doar în memorie (folosit implicit în teste/unități izolate).
+    Cu `state_path` dat, scrie atomic JSON cu permisiuni 0600 și reîncarcă de pe disc când fișierul
+    se schimbă extern. Nu aruncă excepții pe erori de disc și nu afectează cooldown-ul global al botului.
+    """
+
+    def __init__(
+        self,
+        state_path: Path | None = None,
+        *,
+        secrets: SecretRegistry | None = None,
+        clock: Callable[[], float] = time.time,
+        default_backoff_seconds: float = DEFAULT_CLI_LIMIT_BACKOFF_SECONDS,
+    ) -> None:
+        self._state_path = state_path
+        self._secrets = secrets
+        self._clock = clock
+        self._default_backoff = max(1.0, float(default_backoff_seconds))
+        self._entries: dict[str, dict[str, Any]] = {}
+        self._mtime_ns: int | None = None
+        self._load()
+
+    def _load(self) -> None:
+        entries: dict[str, dict[str, Any]] = {}
+        mtime_ns: int | None = None
+        if self._state_path is not None:
+            try:
+                st = self._state_path.stat()
+                mtime_ns = st.st_mtime_ns
+                if st.st_size <= 262_144:
+                    raw = json.loads(self._state_path.read_text(encoding="utf-8"))
+                else:
+                    raw = None
+                if isinstance(raw, dict):
+                    for name, item in raw.items():
+                        if name not in CLI_LIMIT_NAMES or not isinstance(item, dict):
+                            continue
+                        limited_at = item.get("limited_at")
+                        if (
+                            isinstance(limited_at, bool)
+                            or not isinstance(limited_at, (int, float))
+                            or not math.isfinite(float(limited_at))
+                            or limited_at <= 0
+                        ):
+                            continue
+                        retry_after = _valid_backoff(item.get("retry_after"))
+                        reason = _clean_reason(str(item.get("reason") or ""), self._secrets)
+                        entries[name] = {
+                            "limited_at": float(limited_at),
+                            "reason": reason or "rate-limit",
+                            "retry_after": retry_after,
+                        }
+            except (OSError, ValueError):
+                entries = {}
+                mtime_ns = None
+        self._entries = entries
+        self._mtime_ns = mtime_ns
+
+    def _maybe_reload(self) -> None:
+        if self._state_path is None:
+            return
+        try:
+            mtime_ns = self._state_path.stat().st_mtime_ns
+        except OSError:
+            mtime_ns = None
+        if mtime_ns != self._mtime_ns:
+            self._load()
+
+    def _save(self) -> None:
+        if self._state_path is None:
+            return
+        tmp_name: str | None = None
+        try:
+            parent = self._state_path.parent
+            parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            payload = json.dumps(self._entries, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
+            with tempfile.NamedTemporaryFile(
+                "w", encoding="utf-8", dir=parent, prefix=".cli-limits-", suffix=".tmp", delete=False
+            ) as handle:
+                tmp_name = handle.name
+                handle.write(payload)
+            os.chmod(tmp_name, 0o600)
+            os.replace(tmp_name, self._state_path)
+            tmp_name = None
+            self._mtime_ns = self._state_path.stat().st_mtime_ns
+        except OSError as exc:
+            logging.getLogger(__name__).warning("Nu am putut salva registrul de limite CLI: %s", exc.__class__.__name__)
+        finally:
+            if tmp_name is not None:
+                try:
+                    os.unlink(tmp_name)
+                except OSError:
+                    pass
+
+    def _backoff_seconds(self, entry: dict[str, Any]) -> float:
+        retry_after = _valid_backoff(entry.get("retry_after"))
+        return retry_after if retry_after is not None else self._default_backoff
+
+    def record_limit(
+        self,
+        provider: str,
+        *,
+        reason: str = "",
+        retry_after: float | None = None,
+    ) -> None:
+        if provider not in CLI_LIMIT_NAMES:
+            return
+        self._maybe_reload()
+        self._entries[provider] = {
+            "limited_at": float(self._clock()),
+            "reason": _clean_reason(reason, self._secrets) or "rate-limit",
+            "retry_after": _valid_backoff(retry_after),
+        }
+        self._save()
+
+    def record_success(self, provider: str) -> None:
+        self._maybe_reload()
+        if provider in self._entries:
+            del self._entries[provider]
+            self._save()
+
+    def get(self, provider: str) -> dict[str, Any] | None:
+        self._maybe_reload()
+        entry = self._entries.get(provider)
+        return dict(entry) if entry is not None else None
+
+    def remaining_seconds(self, provider: str) -> float:
+        entry = self.get(provider)
+        if entry is None:
+            return 0.0
+        until = float(entry["limited_at"]) + self._backoff_seconds(entry)
+        return max(0.0, until - float(self._clock()))
+
+    def is_limited(self, provider: str) -> bool:
+        return self.remaining_seconds(provider) > 0
 
 TASK_INSTRUCTIONS = (
     "Ai la dispoziție tool-ul local `python tools/github.py` pentru acțiuni GitHub "
@@ -182,9 +390,15 @@ async def run_agent(
     raw = (stdout + stderr).decode("utf-8", "replace").strip()
     text = secrets.redact(raw) if secrets is not None else raw
     if proc.returncode != 0:
-        # Semnal curat pentru fallback-ul #108 (Kilo) la limită zilnică.
+        # Semnal curat pentru fallback-ul #108 (Kilo) la limită zilnică + motiv păstrat pentru #214.
         if any(marker in text.lower() for marker in RATE_LIMIT_MARKERS):
-            return ProviderResponse(ok=False, error="rate-limit", status_code=429)
+            snippet = _clean_reason(text, secrets)[:160]
+            return ProviderResponse(
+                ok=False,
+                error=f"rate-limit: {snippet}" if snippet else "rate-limit",
+                status_code=429,
+                retry_after=extract_retry_after_seconds(text),
+            )
         return ProviderResponse(ok=False, error=text[:200] or friendly_error_message())
     return ProviderResponse(
         ok=True,
@@ -210,18 +424,38 @@ async def run_task_chain(
     env: dict[str, str] | None = None,
     secrets: SecretRegistry | None = None,
     logger: logging.Logger | None = None,
+    limit_registry: CliLimitRegistry | None = None,
 ) -> ProviderResponse:
-    """Rulează lanțul OpenCode → Kilo; face fallback doar la limită / CLI lipsă."""
+    """Rulează lanțul OpenCode → Kilo; sare peste CLI-urile cu limită activă (#214)."""
     runners = {"opencode": run_opencode, "kilo": run_kilo}
     rate_limited = False
+    skipped_limited = False
     for provider in chain:
+        if limit_registry is not None and limit_registry.is_limited(provider):
+            skipped_limited = True
+            if logger is not None:
+                logger.warning(
+                    "Sar peste %s: limită cunoscută (reîncercare peste ~%ds).",
+                    provider,
+                    int(limit_registry.remaining_seconds(provider)),
+                )
+            continue
         response = await runners[provider](
             prompt, timeout=timeout, cwd=cwd, env=env, secrets=secrets
         )
         if response.ok:
+            if limit_registry is not None:
+                limit_registry.record_success(provider)
             return response
         if response.status_code == 429:
             rate_limited = True
+            if limit_registry is not None:
+                limit_registry.record_limit(
+                    provider,
+                    reason=response.error or "rate-limit",
+                    retry_after=response.retry_after
+                    or extract_retry_after_seconds(response.error or ""),
+                )
             if logger is not None:
                 logger.warning("Limită zilnică la %s; încerc următorul provider.", provider)
             continue
@@ -230,7 +464,8 @@ async def run_task_chain(
                 logger.warning("CLI %s lipsește; încerc următorul provider.", provider)
             continue
         return response
-    if rate_limited:
+    if rate_limited or skipped_limited:
+        # Fără retry_after spre dispatch: backoff-ul CLI stă în registru, nu în cooldown-ul global (#214).
         return ProviderResponse(ok=False, error="rate-limit", status_code=429)
     return ProviderResponse(ok=False, error=friendly_error_message())
 
@@ -247,11 +482,21 @@ def register(
     dispatch: Callable = dispatch_message,
     chain: tuple[str, ...] | None = None,
     main_env: Path = MAIN_ENV,
+    limit_registry: CliLimitRegistry | None = None,
 ) -> None:
     active_chain = chain if chain is not None else load_task_chain(main_env)
+    active_limits = (
+        limit_registry if limit_registry is not None else CliLimitRegistry(None, secrets=secrets)
+    )
 
     async def default_chain(prompt: str) -> ProviderResponse:
-        return await run_task_chain(prompt, chain=active_chain, secrets=secrets, logger=logger)
+        return await run_task_chain(
+            prompt,
+            chain=active_chain,
+            secrets=secrets,
+            logger=logger,
+            limit_registry=active_limits,
+        )
 
     call = provider_call or default_chain
 

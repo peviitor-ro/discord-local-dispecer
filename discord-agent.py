@@ -30,7 +30,7 @@ from commands.dispatch import dispatch_message, split_for_discord
 from commands.help import register as register_help
 from commands.github import register as register_github
 from commands.registry import Command, CommandRegistry
-from commands.task import register as register_task
+from commands.task import LIMITS_STATE_FILE, CliLimitRegistry, register as register_task
 from commands.update_llms import register as register_update_llms
 from commands.version import register as register_version
 from providers.base import ProviderResponse
@@ -74,6 +74,8 @@ def build_command_registry(
 ) -> CommandRegistry:
     """Construiește registry-ul cu !help, !check, !task, !github, !update-llms și !version."""
     registry = CommandRegistry()
+    # #214: același registru de limite CLI (memorie + disc) pentru !task și !github.
+    limit_registry = CliLimitRegistry(LIMITS_STATE_FILE, secrets=secrets)
     register_help(registry, role_text, secrets=secrets, cooldown=cooldown)
     register_github(
         registry,
@@ -82,6 +84,7 @@ def build_command_registry(
         secrets=secrets,
         cooldown=cooldown,
         limits=limits,
+        limit_registry=limit_registry,
     )
     register_check(
         registry,
@@ -104,6 +107,7 @@ def build_command_registry(
         limits=limits,
         secrets=secrets,
         logger=logger,
+        limit_registry=limit_registry,
     )
     register_update_llms(
         registry,
