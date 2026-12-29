@@ -33,6 +33,8 @@ class ReadmeDriftTests(unittest.TestCase):
         self.assertIn("| `!task <cerere>` |", README)
         self.assertIn("| `!update-llms` |", README)
         self.assertIn("| `!github <cerere>` |", README)
+        # #203: sintaxa cu mențiunea botului este documentată.
+        self.assertIn("`@bot !check`", README)
         # #139: MAX_OUTPUT_TOKENS e validat în cod, nu doar menționat.
         validator = (ROOT_DIR / "tests" / "check_config.py").read_text(encoding="utf-8")
         self.assertIn('"MAX_OUTPUT_TOKENS"', validator)

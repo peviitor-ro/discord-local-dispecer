@@ -193,7 +193,7 @@ Ordinea și activarea providerilor CLI se configurează opțional în `.env` pri
 
 OpenCode, Kilo și `agy` pot apela `python tools/github.py` pentru `issue-create`, `issue-comment`, `commit-push`, `pr-create`, `repo-clone` (clonează un repo într-un subfolder al proiectului) și `repo-create` (doar la cerere explicită), iar pentru operațiile în repo-ul clonat se folosește `--cwd <subfolder>` (limitat la subfoldere existente ale proiectului, #126); pot apela și `python tools/age.py` pentru mesaje securizate (doar la cerere explicită). Comenzile folosesc `gh`/`git`/`age` cu argv validat, fără shell și cu ieșire redactată. Acceptă autentificarea `gh auth login` (device flow) din pașii de mai sus; cache-ul OpenCode/Kilo rămâne în folderul proiectului (`.opencode-cache/`, `.opencode-data/`), compatibil cu `ProtectHome=read-only`.
 
-Orice alt mesaj care începe cu `!` primește `⚠️ Comandă necunoscută: !<nume>. Folosește !help.`. Mesajele goale cu atașamente primesc un avertisment text-only.
+Comenzile pot fi scrise direct (`!check`) sau prefixate cu mențiunea botului (`@bot !check`, util când în canal sunt mai mulți boți și vrei să răspundă doar instanța menționată). Botul elimină propriile mențiuni (`<@ID>` / `<@!ID>`) și spațiile de la capete înainte de a recunoaște comanda, apoi transmite handlerului textul curat al comenzii. Orice comandă necunoscută (cu sau fără mențiunea botului) primește `⚠️ Comandă necunoscută: !<nume>. Folosește !help.`. Mesajele goale cu atașamente primesc un avertisment text-only.
 
 ---
 

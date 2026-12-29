@@ -479,6 +479,118 @@ class MentionFilterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sent, [])
         self.assertEqual(seen, [])
 
+    async def test_bot_mention_before_check_runs_handler_not_llm(self) -> None:
+        # #203: @bot !check (cu sau fără spațiu / nickname) rulează handlerul, nu LLM-ul.
+        received: list[str] = []
+
+        async def check_handler(content: str) -> str:
+            received.append(content)
+            return "✅ RAPORT REAL !check"
+
+        self.registry.register(Command(name="check", handler=check_handler, description="check"))
+        variants = [
+            ("<@999> !check", discord_mentions(users=[self.BOT_ID])),
+            ("<@!999> !check", discord_mentions(users=[self.BOT_ID])),
+            ("<@999>!check", discord_mentions(users=[self.BOT_ID])),
+            ("<@999>\n!check", discord_mentions(users=[self.BOT_ID])),
+            ("<@999> !check", mentions(users=[self.BOT_ID])),
+            ("<@999> !check <@999>", discord_mentions(users=[self.BOT_ID])),
+        ]
+        for content, mdata in variants:
+            with self.subTest(content=content, real=isinstance(mdata, dict)):
+                self.cooldown = Cooldown(0)
+                self.handler.cooldown = self.cooldown
+                sent, seen = await self._run(content, mdata)
+                self.assertEqual(sent, ["✅ RAPORT REAL !check"])
+                self.assertEqual(seen, [])
+        self.assertEqual(received, ["!check"] * len(variants))
+
+    async def test_bot_mention_before_help_and_args_passes_clean_command(self) -> None:
+        help_received: list[str] = []
+        task_received: list[str] = []
+
+        async def help_handler(content: str) -> str:
+            help_received.append(content)
+            return "🤖 HELP REAL"
+
+        async def task_handler(content: str) -> str:
+            task_received.append(content)
+            return "ok task"
+
+        self.registry.register(Command(name="help", handler=help_handler, description="help"))
+        self.registry.register(Command(name="task", handler=task_handler, description="task"))
+        self.cooldown = Cooldown(0)
+        self.handler.cooldown = self.cooldown
+
+        sent, seen = await self._run("<@999> !help", discord_mentions(users=[self.BOT_ID]))
+        self.assertEqual((sent, seen, help_received), (["🤖 HELP REAL"], [], ["!help"]))
+
+        sent, seen = await self._run(
+            "<@999> !task verifică logurile <@999>", discord_mentions(users=[self.BOT_ID])
+        )
+        self.assertEqual(sent, ["ok task"])
+        self.assertEqual(seen, [])
+        self.assertEqual(task_received, ["!task verifică logurile"])
+
+    async def test_bot_mention_before_unknown_command_warns_with_cooldown(self) -> None:
+        self.cooldown = Cooldown(60.0)
+        self.handler.cooldown = self.cooldown
+        sent, seen = await self._run("<@999> !nu-exista", discord_mentions(users=[self.BOT_ID]))
+        self.assertEqual(len(sent), 1)
+        self.assertIn("Comandă necunoscută: `!nu-exista`", sent[0])
+        self.assertEqual(seen, [])
+        # A doua comandă necunoscută în fereastra de cooldown e ignorată.
+        sent2, seen2 = await self._run("<@999> !altul", discord_mentions(users=[self.BOT_ID]))
+        self.assertEqual((sent2, seen2), ([], []))
+
+        self.cooldown = Cooldown(60.0)
+        self.handler.cooldown = self.cooldown
+        lone_sent, lone_seen = await self._run("<@999> !", discord_mentions(users=[self.BOT_ID]))
+        self.assertEqual(len(lone_sent), 1)
+        self.assertIn("Comandă necunoscută", lone_sent[0])
+        self.assertEqual(lone_seen, [])
+
+    async def test_guild_me_fallback_resolves_mention_commands_without_bot_id(self) -> None:
+        self.handler.bot_id = None
+        self.cooldown = Cooldown(0)
+        self.handler.cooldown = self.cooldown
+        received: list[str] = []
+
+        async def check_handler(content: str) -> str:
+            received.append(content)
+            return "ok"
+
+        self.registry.register(Command(name="check", handler=check_handler, description="check"))
+        message = make_message("<@999> !check", **discord_mentions(users=[self.BOT_ID]))
+        message.guild.me = SimpleNamespace(id=self.BOT_ID)
+        await self.handler.on_message(message)
+        self.assertEqual(message.channel.sent, ["ok"])
+        self.assertEqual(received, ["!check"])
+
+    async def test_mention_prefixed_command_ignored_for_other_user_or_role(self) -> None:
+        called: list[str] = []
+
+        async def check_handler(content: str) -> str:
+            called.append(content)
+            return "nu trebuia"
+
+        self.registry.register(Command(name="check", handler=check_handler, description="check"))
+        role_id = 1585298852540325920
+        for content, mdata in (
+            ("<@999> <@777> !check", discord_mentions(users=[self.BOT_ID, 777])),
+            ("<@999> <@&1585298852540325920> !check", discord_mentions(users=[self.BOT_ID], roles=[role_id])),
+            ("<@777> !check", discord_mentions(users=[777])),
+        ):
+            with self.subTest(content=content):
+                sent, seen = await self._run(content, mdata)
+                self.assertEqual((sent, seen), ([], []))
+        self.assertEqual(called, [])
+        # Cooldown-ul nu a fost consumat: o comandă permisă imediat după trece.
+        sent_ok, seen_ok = await self._run("!check", discord_mentions())
+        self.assertEqual(sent_ok, ["nu trebuia"])
+        self.assertEqual(seen_ok, [])
+        self.assertEqual(called, ["!check"])
+
 
 if __name__ == "__main__":
     unittest.main()

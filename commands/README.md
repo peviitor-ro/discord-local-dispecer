@@ -79,8 +79,8 @@ def register(registry: CommandRegistry, ...) -> None:
 ```
 
 Reguli pentru o comandă nouă:
-1. Numele se potrivește după prefixul `!` (`content.startswith("!")` în `AgentHandler.on_message`).
-2. Handlerul e `async` și primește textul complet al mesajului; întoarce `str` (sau `""` dacă nu trebuie să răspundă, ex. cooldown activ).
+1. Numele se potrivește după prefixul `!` (`command_content.startswith("!")` în `AgentHandler.on_message`), după ce botul a eliminat propriile mențiuni `<@ID>` / `<@!ID>` și spațiile de la capete (#203). Deci funcționează atât `!comandă`, cât și `@bot !comandă`.
+2. Handlerul e `async` și primește `command_content` (textul comenzii curățat de propria mențiune a botului, ex. `!task <cerere>`); întoarce `str` (sau `""` dacă nu trebuie să răspundă, ex. cooldown activ).
 3. **Nu** afișa erori brute, stack trace sau valori din `.env`: folosește `secrets.redact()`, `friendly_error_message()` / `safe_error_message()` din `security/`.
 4. Dacă interacționezi cu un provider, trece prin `dispatch_message` pentru a nu ocoli gărzile; `!help` preia automat descrierea din `Command.description`.
 5. Adaugă teste unitare în `tests/test_commands.py` (fără rețea).

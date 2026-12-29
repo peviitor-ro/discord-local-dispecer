@@ -204,9 +204,19 @@ class AgentHandler:
                 )
             return
 
-        # ── Comenzi !help / !check ──
-        if content.startswith("!"):
-            parts = content[1:].split(None, 1)
+        # ── Comenzi !help / !check / @bot !comandă (#203) ──
+        # Discord trimite mențiunea ca "<@ID> !cmd" (sau "<@!ID>"), deci verificarea brută
+        # startswith("!") trimitea comenzile la LLM, care halucina execuția. Eliminăm doar
+        # mențiunea proprie a botului; is_addressed_to_bot a filtrat deja alt user / rol.
+        command_content = content
+        if isinstance(bot_id, int) and not isinstance(bot_id, bool) and bot_id > 0:
+            command_content = command_content.replace(f"<@{bot_id}>", " ").replace(
+                f"<@!{bot_id}>", " "
+            )
+        command_content = command_content.strip()
+
+        if command_content.startswith("!"):
+            parts = command_content[1:].split(None, 1)
             word = parts[0] if parts else ""
             cmd = self.registry.get(word.lower())
             if cmd is None:
@@ -219,7 +229,7 @@ class AgentHandler:
                 return
             async with self._typing(message.channel):
                 try:
-                    reply = await cmd.handler(content)
+                    reply = await cmd.handler(command_content)
                     if reply:
                         await self._send_replies(message.channel, (reply,))
                 except Exception as exc:
