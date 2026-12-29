@@ -55,7 +55,7 @@ chmod +x install.sh
   1. `DISCORD_TOKEN`, 2. `DISCORD_CHANNEL_ID`, 3. `DISCORD_USER_ID`,
   4. `GROQ_API_KEY`, 5. `OPENROUTER_API_KEY` (ENTER = sari), 6. `COOLDOWN_SECONDS`,
   7. rolul agentului (ENTER = păstrează implicitul);
-* generează `deploy/<nume-folder>.service`, validează configurarea (`tests/check_config.py`), rulează testele unitare și pornește serviciul `systemd` (cere `sudo`).
+* generează `deploy/<nume-folder>.service` cu permisiuni `0644` (unitatea nu conține secrete; `deploy/` primește `0755`, iar `.env` / `providers/*.env` / `rol_agent.info` rămân `0600`), validează configurarea (`tests/check_config.py`), rulează testele unitare și pornește serviciul `systemd` cu `sudo install -m 644` (cere `sudo`). La `--upgrade`, unitatea din `/etc/systemd/system/` primește tot `0644`, reparând automat instalările vechi în care era `0600` (#208).
 
 > ⚠️ **Nu rula `./install.sh` printr-un agent/LLM sau în CI pentru a introduce chei**: configurarea ghidată necesită TTY real, ca secretele să nu ajungă în terminal capturat, loguri sau ctx. Pentru verificări automate există `./install.sh --non-interactive` (nu cere și nu citește secrete).
 
@@ -288,7 +288,7 @@ sudo systemctl restart discord-local-dispecer
 Dacă pornirea automată din installer a eșuat (lipsă `sudo`/`systemd`), instalează manual:
 
 ```bash
-sudo cp deploy/discord-local-dispecer.service /etc/systemd/system/
+sudo install -m 644 deploy/discord-local-dispecer.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now discord-local-dispecer
 ```

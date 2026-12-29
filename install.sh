@@ -778,6 +778,9 @@ sed -e "s|__SERVICE_NAME__|$SERVICE_NAME|g" \
     -e "s|__UV_DIR__|$UV_DIR|g" \
     -e "s|__UV_BIN__|$UV_BIN|g" \
     "$SERVICE_TEMPLATE" > "$SERVICE_FILE"
+# Unit-ul systemd nu conține secrete: repară umask 077 global (0600/0700) (#208).
+chmod 755 "$PROJECT_DIR/deploy"
+chmod 644 "$SERVICE_FILE"
 
 # 11. Pre-sincronizare dependențe uv și verificare automată
 echo "🐍 Pregătire mediu Python..."
@@ -816,7 +819,7 @@ echo "✅ Instalare finalizată!"
 if [ "$INTERACTIVE" -eq 1 ]; then
     echo "🚀 Instalare și pornire serviciu systemd (cere sudo)..."
     if sudo -v \
-        && sudo cp "$SERVICE_FILE" "/etc/systemd/system/${SERVICE_NAME}.service" \
+        && sudo install -m 644 "$SERVICE_FILE" "/etc/systemd/system/${SERVICE_NAME}.service" \
         && sudo systemctl daemon-reload \
         && sudo systemctl enable --now "$SERVICE_NAME" \
         && sudo systemctl restart "$SERVICE_NAME"; then
@@ -826,7 +829,7 @@ if [ "$INTERACTIVE" -eq 1 ]; then
     else
         echo "⚠️  Pornirea automată a eșuat (sunt necesare sudo / systemd)." >&2
         echo "   Rulează manual:" >&2
-        echo "      sudo cp $SERVICE_FILE /etc/systemd/system/" >&2
+        echo "      sudo install -m 644 $SERVICE_FILE /etc/systemd/system/" >&2
         echo "      sudo systemctl daemon-reload && sudo systemctl enable --now $SERVICE_NAME" >&2
         echo "      sudo systemctl restart $SERVICE_NAME" >&2
     fi

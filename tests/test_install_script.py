@@ -425,6 +425,49 @@ class InstallScriptTests(unittest.TestCase):
         content = INSTALL_SH.read_text(encoding="utf-8")
         self.assertIn('&& sudo systemctl restart "$SERVICE_NAME"; then', content)
 
+    def test_systemd_unit_installed_with_0644_not_umask_0600(self) -> None:
+        # #208: umask 077 nu trebuie să lase unit-ul systemd în 0600 (systemctl status/cat eșua fără sudo).
+        content = INSTALL_SH.read_text(encoding="utf-8")
+        self.assertIn('chmod 755 "$PROJECT_DIR/deploy"\nchmod 644 "$SERVICE_FILE"', content)
+        self.assertIn(
+            'sudo install -m 644 "$SERVICE_FILE" "/etc/systemd/system/${SERVICE_NAME}.service"',
+            content,
+        )
+        self.assertIn("sudo install -m 644 $SERVICE_FILE /etc/systemd/system/", content)
+        self.assertNotIn('sudo cp "$SERVICE_FILE"', content)
+        self.assertNotIn("sudo cp $SERVICE_FILE", content)
+        readme = (ROOT_DIR / "README.md").read_text(encoding="utf-8")
+        self.assertIn("sudo install -m 644 deploy/discord-local-dispecer.service /etc/systemd/system/", readme)
+        self.assertNotIn("sudo cp deploy/discord-local-dispecer.service", readme)
+
+    def test_service_permissions_block_repairs_existing_0700_dir_and_0600_file(self) -> None:
+        # #208: rulează blocul real din install.sh sub umask 077, peste un deploy/ 0700 existent.
+        installer = INSTALL_SH.read_text(encoding="utf-8")
+        marker = '"$SERVICE_TEMPLATE" > "$SERVICE_FILE"'
+        tail = installer.split(marker, 1)[1].split("# 11. Pre-sincronizare", 1)[0]
+        self.assertIn('chmod 755 "$PROJECT_DIR/deploy"', tail)
+        self.assertIn('chmod 644 "$SERVICE_FILE"', tail)
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp) / "proiect"
+            (d / "deploy").mkdir(parents=True)
+            template = d / "deploy" / "discord-local-dispecer.service.example"
+            service = d / "deploy" / "test-bridge.service"
+            template.write_text("[Service]\nExecStart=/bin/true\n", encoding="utf-8")
+            script = (
+                f"umask 077\n"
+                f"chmod 700 {d / 'deploy'}\n"
+                f"SERVICE_TEMPLATE={template}\nSERVICE_FILE={service}\n"
+                f'cat "$SERVICE_TEMPLATE" > "$SERVICE_FILE"\n'
+                + tail
+            )
+            r = subprocess.run(
+                ["bash", "-c", script], capture_output=True, text=True, check=False
+            )
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(oct(service.stat().st_mode & 0o777), "0o644")
+            self.assertEqual(oct((d / "deploy").stat().st_mode & 0o777), "0o755")
+            self.assertEqual(service.read_text(encoding="utf-8"), template.read_text(encoding="utf-8"))
+
     def test_agy_is_detected_and_auto_installed_locally(self) -> None:
         # #109: agy (Antigravity CLI) e verificat și instalat local dacă lipsește,
         # fără sudo și fără automatizarea login-ului; --non-interactive rămâne determinist.

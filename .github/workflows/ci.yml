@@ -36,6 +36,9 @@ jobs:
                    deploy/discord-local-dispecer.service.example; do
             test -f "$tmp/discord-bridge/$f"
           done
+          # Unitatea systemd e 0644 chiar și sub umask 077 (#208), iar secretele rămân 0600.
+          test "$(stat -c '%a' "$tmp/discord-bridge/deploy/discord-bridge.service")" = "644"
+          test "$(stat -c '%a' "$tmp/discord-bridge/rol_agent.info")" = "600"
           # Fără secrete e așteptată configurație incompletă, nu o eroare a scriptului.
           (cd "$tmp/discord-bridge" && uv run tests/check_config.py) || true
           (cd "$tmp/discord-bridge" && uv run python -m unittest discover -s tests -p 'test_*.py')
