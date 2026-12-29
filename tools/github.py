@@ -186,10 +186,10 @@ async def run_argv(
         )
         stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
     except (OSError, asyncio.TimeoutError) as exc:
-        if proc is not None and proc.returncode is None:
+        if proc is not None:
             try:
                 os.killpg(proc.pid, signal.SIGKILL)
-            except OSError:
+            except (OSError, ProcessLookupError):
                 try:
                     proc.kill()
                 except ProcessLookupError:

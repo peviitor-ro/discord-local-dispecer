@@ -131,12 +131,12 @@ def task_env() -> dict[str, str]:
 
 
 async def kill_on_timeout(proc: asyncio.subprocess.Process | None) -> None:
-    """Ucide procesul și grupul său la timeout, apoi îl așteaptă (#130)."""
-    if proc is None or proc.returncode is not None:
+    """Ucide procesul și grupul său la timeout, apoi îl așteaptă (#130, #173)."""
+    if proc is None:
         return
     try:
         os.killpg(proc.pid, signal.SIGKILL)
-    except OSError:
+    except (OSError, ProcessLookupError):
         try:
             proc.kill()
         except ProcessLookupError:
