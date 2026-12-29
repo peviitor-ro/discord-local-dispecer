@@ -5,6 +5,7 @@ from __future__ import annotations
 import shutil
 import subprocess
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -424,6 +425,43 @@ class InstallScriptTests(unittest.TestCase):
         # trebuie să încarce codul nou fără reboot manual.
         content = INSTALL_SH.read_text(encoding="utf-8")
         self.assertIn('&& sudo systemctl restart "$SERVICE_NAME"; then', content)
+
+    def test_installer_banner_reads_version_from_pyproject_toml(self) -> None:
+        # #209: bannerul nu are versiune hardcodată; citește pyproject.toml cu fallback neutru.
+        version = tomllib.loads((ROOT_DIR / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+        installer = INSTALL_SH.read_text(encoding="utf-8")
+        self.assertNotRegex(installer, r"Installer v\d")
+        self.assertIn('sed -n \'s/^version = "\\([^"]*\\)".*/\\1/p\' "$PROJECT_DIR/pyproject.toml"', installer)
+
+        block = (
+            "# Versiunea vine din pyproject.toml"
+            + installer.split("# Versiunea vine din pyproject.toml", 1)[1].split("unset INSTALLER_VERSION", 1)[0]
+            + "unset INSTALLER_VERSION\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            for content, expected in (
+                ('[project]\nname = "x"\nversion = "0.1"\n', "🏗️  Discord Bridge — Installer v0.1"),
+                ('[project]\nname = "x"\nversion = "9.9.9"\n', "🏗️  Discord Bridge — Installer v9.9.9"),
+                (None, "🏗️  Discord Bridge — Installer"),
+            ):
+                pyproject = d / "pyproject.toml"
+                if content is None:
+                    pyproject.unlink(missing_ok=True)
+                else:
+                    pyproject.write_text(content, encoding="utf-8")
+                r = subprocess.run(
+                    ["bash", "-c", f'set -euo pipefail\nPROJECT_DIR="{d}"\n' + block],
+                    capture_output=True, text=True, check=False,
+                )
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(r.stdout.strip(), expected)
+
+        readme = (ROOT_DIR / "README.md").read_text(encoding="utf-8")
+        self.assertTrue(readme.startswith(f"# 🤖 Discord Bridge (`v{version}`)\n"))
+        self.assertIn(f"### Upgrade la `v{version}` (fără pierderea cheilor)", readme)
+        self.assertIn(f"## ✅ Release checklist (`v{version}`)", readme)
+        self.assertNotIn("### Upgrade de la `v0.0.2` la `v0.0.3`", readme)
 
     def test_systemd_unit_installed_with_0644_not_umask_0600(self) -> None:
         # #208: umask 077 nu trebuie să lase unit-ul systemd în 0600 (systemctl status/cat eșua fără sudo).

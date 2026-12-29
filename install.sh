@@ -273,7 +273,17 @@ prompt_value() {
 }
 
 echo "=================================================="
-echo "🏗️  Discord Bridge — Installer v0.0.3"
+# Versiunea vine din pyproject.toml (sursa unică de adevăr, ca la !version #202); fără literal hardcodat (#209).
+INSTALLER_VERSION=""
+if [ -f "$PROJECT_DIR/pyproject.toml" ]; then
+    INSTALLER_VERSION="$(sed -n 's/^version = "\([^"]*\)".*/\1/p' "$PROJECT_DIR/pyproject.toml" | head -n 1)"
+fi
+if [ -n "$INSTALLER_VERSION" ]; then
+    echo "🏗️  Discord Bridge — Installer v$INSTALLER_VERSION"
+else
+    echo "🏗️  Discord Bridge — Installer"
+fi
+unset INSTALLER_VERSION
 echo "📁 Director: $PROJECT_DIR"
 echo "👤 Utilizator: $CURRENT_USER"
 echo "=================================================="

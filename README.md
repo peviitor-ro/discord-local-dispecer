@@ -1,4 +1,4 @@
-# 🤖 Discord Bridge (`v0.0.3`)
+# 🤖 Discord Bridge (`v0.1`)
 
 Agent/dispecer AI ușor pentru **Raspberry Pi**, care conectează un canal privat de **Discord** cu modele LLM prin **OpenRouter** (prioritar), cu fallback automat pe **GroqCloud**. Rulează ca serviciu `systemd`, izolat per director: fiecare folder are propriile fișiere `.env`, propriul rol (`rol_agent.info`) și propria unitate de serviciu.
 
@@ -213,7 +213,9 @@ Comenzile pot fi scrise direct (`!check`) sau prefixate cu mențiunea botului (`
 
 ## ⬆️ Upgrade, reconfigurare și versiuni
 
-### Upgrade de la `v0.0.2` la `v0.0.3` (fără pierderea cheilor)
+### Upgrade la `v0.1` (fără pierderea cheilor)
+
+Procedura de upgrade este identică pentru orice versiune anterioară (ex. `v0.0.2` sau `v0.0.3`): cheile din `.env` și `providers/*.env` sunt păstrate, iar pentru `rol_agent.info` de pe instalările vechi (urmărit de Git) urmează blocul de migrare de mai jos.
 
 ```bash
 git pull
@@ -253,9 +255,9 @@ Acest bloc exact este rulat și verificat de testele automate (`tests/test_insta
 * **păstrează intacte** `.env`, `providers/groq.env` și `rol_agent.info` (token Discord, ID-uri, `GROQ_API_KEY`, `GROQ_MODEL`, cooldown, rol personalizat);
 * generează doar **fișierele lipsă** (în particular `providers/openrouter.env.example`, `providers/openrouter.env` și `deploy/<nume>.service`), fără să le suprascrie pe cele existente;
 * **întreabă doar `OPENROUTER_API_KEY`** (fără s-o afișeze); ENTER o lasă goală, iar botul continuă să folosească Groq;
-* revalidează configurarea, rulează testele unitare și reinstalează/activează unitatea `systemd`; dacă serviciul era deja pornit cu codul v0.0.2, repornește-l cu `sudo systemctl restart <nume-serviciu>`.
+* revalidează configurarea, rulează testele unitare și reinstalează/activează unitatea `systemd`; dacă serviciul era deja pornit cu o versiune anterioară, îl repornește cu `sudo systemctl restart <nume-serviciu>`.
 
-O instalare v0.0.2 cu doar `GROQ_API_KEY` rămâne validă (validatorul cere cel puțin un provider). Nu folosi `--version` pentru upgrade: acela e **distructiv**.
+Notă istorică de compatibilitate: o instalare mai veche (ex. `v0.0.2`) cu doar `GROQ_API_KEY` rămâne validă (validatorul cere cel puțin un provider). Nu folosi `--version` pentru upgrade: acela e **distructiv**.
 
 ### Reconfigurare (`--renew`)
 
@@ -329,15 +331,15 @@ sudo systemctl daemon-reload
 
 ---
 
-## ✅ Release checklist (`v0.0.3`)
+## ✅ Release checklist (`v0.1`)
 
 1. Toate configurațiile și șabloanele sincronizate: `.env.example`, `providers/*.env.example`, `tests/check_config.py`, `install.sh`, `security/*`, `providers/*`, `README.md` (regulă în [`AGENTS.md`](AGENTS.md)).
 2. `bash -n install.sh` fără erori.
 3. `uv run python -m unittest discover -s tests -p 'test_*.py'` — toate testele PASS.
-4. Smoke în copie temporară: `./install.sh --non-interactive`; verifică și `--upgrade` pe o copie cu configurare v0.0.2 (cheile păstrate, doar `OPENROUTER_API_KEY` cerut).
+4. Smoke în copie temporară: `./install.sh --non-interactive`; verifică și `--upgrade` pe o copie cu configurare dintr-un release anterior (ex. `v0.0.3`, cheile păstrate, doar `OPENROUTER_API_KEY` cerut).
 5. CI verde (`.github/workflows/ci.yml`: syntax, unittest, smoke).
 6. Smoke pe Raspberry Pi: `git pull && ./install.sh --upgrade`, `!help`, `!check` (confirmă providerul/modelul), mesaj normal, `journalctl -u <serviciu>` fără secrete.
-7. Tag `v0.0.3` pe `main` după merge-ul PR-urilor; verifică `git tag` și `gh release`.
+7. Tag `v0.1` pe `main` după merge-ul PR-urilor și după validarea manuală; verifică `git tag` și `gh release`.
 
 ---
 
