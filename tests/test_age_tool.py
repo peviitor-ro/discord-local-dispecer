@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -136,6 +137,17 @@ class AgeToolTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertNotIn("AGE-SECRET-KEY-", result.output)
         self.assertIn(REDACTED, result.output)
+
+    async def test_run_argv_applies_restrictive_umask_at_creation(self) -> None:
+        target = self.root / "plaintext.txt"
+        script = (
+            "import os, sys; "
+            "fd = os.open(sys.argv[1], os.O_CREAT | os.O_WRONLY, 0o666); "
+            "os.write(fd, b'x'); os.close(fd)"
+        )
+        result = await age_tool.run_argv((sys.executable, "-c", script, str(target)))
+        self.assertTrue(result.ok)
+        self.assertEqual(target.stat().st_mode & 0o777, 0o600)
 
     def test_paths_are_confined_to_project_root(self) -> None:
         for raw in ("../secret.txt", "/etc/passwd", ".age/../../x"):

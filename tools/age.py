@@ -102,6 +102,8 @@ async def run_argv(
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             start_new_session=True,
+            # Fișierele (plaintext/identitate) sunt create direct 0600, fără fereastră până la chmod (#186).
+            umask=0o077,
         )
         stdout, stderr = await asyncio.wait_for(proc.communicate(stdin), timeout=timeout)
     except (OSError, asyncio.TimeoutError):
