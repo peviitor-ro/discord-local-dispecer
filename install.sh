@@ -61,7 +61,9 @@ VERSION_SWITCH=0
 VERSION_TARGET=""
 VERSION_YES=0
 UPGRADE=0
-for arg in "$@"; do
+while [ $# -gt 0 ]; do
+    arg="$1"
+    shift
     case "$arg" in
         --non-interactive)
             NON_INTERACTIVE=1
@@ -79,18 +81,20 @@ for arg in "$@"; do
             VERSION_SWITCH=1
             VERSION_TARGET="${arg#--version=}"
             ;;
-        --version)
+        --version|-version)
             VERSION_SWITCH=1
-            ;;
-        -version)
-            VERSION_SWITCH=1
+            # Acceptă și forma cu spațiu (--version vX.Y): consumă valoarea doar dacă nu e alt flag (#199).
+            if [ $# -gt 0 ] && [[ "$1" != -* ]]; then
+                VERSION_TARGET="$1"
+                shift
+            fi
             ;;
         --help|-h)
             echo "Utilizare: ./install.sh [--non-interactive | --renew | --upgrade | --version <vX.Y[.Z]|latest> [--yes]]"
             echo "  (implicit)         completează doar cheile goale, păstrează restul"
             echo "  --renew            reîntreabă toate valorile (inclusiv rolul agentului); ENTER = păstrează cea veche"
             echo "                     (alias: --reconfigure; necesită terminal real / TTY)"
-            echo "  --upgrade          upgrade de la v0.0.2: păstrează toate cheile, adaugă fișierele lipsă"
+            echo "  --upgrade          upgrade: păstrează toate cheile, adaugă fișierele lipsă"
             echo "                     și întreabă doar OPENROUTER_API_KEY (necesită TTY)"
             echo "  --non-interactive  nu cere secrete, generează doar structura și șabloanele"
             echo "  --version          schimbă versiunea bootstrap-ului (clean slate, distructiv)"
@@ -645,7 +649,7 @@ fi
 if [ "$INTERACTIVE" -eq 1 ]; then
     echo ""
     if [ "$UPGRADE" -eq 1 ]; then
-        echo "⬆️  Upgrade v0.0.2 → v0.0.3: păstrez toate cheile existente; întreb doar OPENROUTER_API_KEY."
+        echo "⬆️  Upgrade: păstrez toate cheile existente; întreb doar OPENROUTER_API_KEY."
         echo "   ⚠️  NU lipi cheia în chat, GitHub Issue sau către vreun LLM/AI."
         prompt_secret "OPENROUTER_API_KEY" "$OPENROUTER_ENV_FILE" \
             "1) OPENROUTER_API_KEY — https://openrouter.ai/keys → Create API Key (ENTER = sari / păstrezi)."

@@ -130,6 +130,56 @@ class InstallScriptTests(unittest.TestCase):
             self.assertIn("Versiune necunoscută: 'not-a-version'", res.stderr)
             self.assertTrue((work / "install.sh").is_file())
 
+    def test_version_space_syntax_and_upgrade_text(self) -> None:
+        # #199: --version acceptă atât --version=<valoare>, cât și --version <valoare> din help;
+        # textele de --upgrade nu mai sunt legate de v0.0.2 → v0.0.3.
+        content = INSTALL_SH.read_text(encoding="utf-8")
+        self.assertIn('echo "⬆️  Upgrade: păstrez toate cheile existente; întreb doar OPENROUTER_API_KEY."', content)
+        self.assertNotIn("Upgrade v0.0.2", content)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            shutil.copy2(INSTALL_SH, work / "install.sh")
+            subprocess.run(["git", "init", "-q", str(work)], check=True)
+
+            def run(*args: str) -> subprocess.CompletedProcess[str]:
+                return subprocess.run(
+                    ["bash", str(work / "install.sh"), *args],
+                    cwd=work,
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                    check=False,
+                )
+
+            help_res = run("--help")
+            self.assertEqual(help_res.returncode, 0)
+            self.assertIn("--version <vX.Y[.Z]|latest>", help_res.stdout)
+            self.assertIn("upgrade: păstrează toate cheile", help_res.stdout)
+            self.assertNotIn("upgrade de la v0.0.2", help_res.stdout)
+
+            # Forma cu spațiu consumă valoarea (ajunge la validarea țintei, offline, fără efecte pe disc).
+            for args in (
+                ("--version", "not-a-version", "--yes"),
+                ("--version=not-a-version", "--yes"),
+                ("-version", "not-a-version", "--yes"),
+            ):
+                res = run(*args)
+                self.assertEqual(res.returncode, 1, (args, res.stderr))
+                self.assertIn("Versiune necunoscută: 'not-a-version'", res.stderr)
+                self.assertNotIn("Opțiune necunoscută", res.stderr)
+
+            # Valoarea nu înghite următorul flag și nici nu rămâne neparsată ca argument necunoscut.
+            res = run("--version", "--yes")
+            self.assertEqual(res.returncode, 2)
+            self.assertIn("necesită o valoare", res.stderr)
+            res = run("--version", "latest", "--non-interactive")
+            self.assertEqual(res.returncode, 2)
+            self.assertIn("--non-interactive fără --yes", res.stderr)
+            self.assertNotIn("Opțiune necunoscută", res.stderr)
+            self.assertTrue((work / "install.sh").is_file())
+
     def test_version_switch_accepts_any_semver_tag(self) -> None:
         # #84 + #99: acceptă atât vX.Y.Z (ex. v0.0.3), cât și vX.Y (ex. v0.1).
         content = INSTALL_SH.read_text(encoding="utf-8")
