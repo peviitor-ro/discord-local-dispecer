@@ -558,8 +558,17 @@ ensure_age() {
             echo "   Manual: $AGE_MANUAL_URL" >&2
             return 0
         fi
-        install -m 755 "$tmpdir/age/age" "$HOME/.local/bin/age"
-        install -m 755 "$tmpdir/age/age-keygen" "$HOME/.local/bin/age-keygen"
+        if ! mkdir -p "$HOME/.local/bin"; then
+            echo "⚠️  Nu s-a putut crea $HOME/.local/bin; Discord Bridge continuă fără age." >&2
+            echo "   Manual: $AGE_MANUAL_URL" >&2
+            return 0
+        fi
+        if ! install -m 755 "$tmpdir/age/age" "$HOME/.local/bin/age" \
+            || ! install -m 755 "$tmpdir/age/age-keygen" "$HOME/.local/bin/age-keygen"; then
+            echo "⚠️  Nu s-a putut instala age în $HOME/.local/bin; Discord Bridge continuă fără el." >&2
+            echo "   Manual: $AGE_MANUAL_URL" >&2
+            return 0
+        fi
         echo "✅ age + age-keygen v${AGE_VERSION} instalate în $HOME/.local/bin."
     )
 }
