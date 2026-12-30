@@ -108,13 +108,6 @@ async def run_agy(
                 retry_after=extract_retry_after_seconds(check_text),
             )
         return ProviderResponse(ok=False, error=text[:200] or friendly_error_message())
-    if any(marker in text.lower() for marker in RATE_LIMIT_MARKERS) or any(marker in combined.lower() for marker in RATE_LIMIT_MARKERS):
-        return ProviderResponse(
-            ok=False,
-            error=f"rate-limit: {text[:140]}" if text else "rate-limit",
-            status_code=429,
-            retry_after=extract_retry_after_seconds(combined),
-        )
     return ProviderResponse(
         ok=True,
         text=text or "✅ Acțiune GitHub finalizată (fără output).",

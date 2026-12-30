@@ -439,15 +439,6 @@ async def run_agent(
                 retry_after=extract_retry_after_seconds(check_text),
             )
         return ProviderResponse(ok=False, error=text[:200] or friendly_error_message())
-    # Detect rate-limit even on exit 0 (some CLIs print limit then exit success).
-    if any(marker in text.lower() for marker in RATE_LIMIT_MARKERS) or any(marker in combined.lower() for marker in RATE_LIMIT_MARKERS):
-        snippet = _clean_reason(combined, secrets)[:160]
-        return ProviderResponse(
-            ok=False,
-            error=f"rate-limit: {snippet}" if snippet else "rate-limit",
-            status_code=429,
-            retry_after=extract_retry_after_seconds(combined),
-        )
     return ProviderResponse(
         ok=True,
         text=text or "✅ Task finalizat (fără output).",
