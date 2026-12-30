@@ -13,6 +13,7 @@ import commands.check as check_module
 from commands.check import register as register_check
 from commands.dispatch import DISCORD_MAX_CHARS, split_for_discord
 from commands.github import github_chain, register as register_github, run_agy, run_github_chain
+from commands.heal import HEAL_CHANNEL, register as register_heal
 from commands.help import register as register_help
 from commands.registry import Command, CommandRegistry
 from commands.task import CliLimitRegistry
@@ -698,6 +699,60 @@ class VersionCommandTests(unittest.IsolatedAsyncioTestCase):
         help_cmd = registry.get("help")
         help_text = await help_cmd.handler("!help")
         self.assertIn("!version — arată versiunea", help_text)
+
+
+class _FailingChannelState:
+    class _User:
+        id = 1
+
+    user = _User()
+
+
+class _FailingChannel:
+    """A channel whose history cannot be read, with secrets in the error."""
+
+    _state = _FailingChannelState()
+
+    async def history(self, limit=50):
+        raise RuntimeError(
+            f"discord HTTPException: token {FAKE_KEY} at /home/secret/.config"
+        )
+        yield  # pragma: no cover - makes this an async generator
+
+
+class HealCommandTests(unittest.IsolatedAsyncioTestCase):
+    """!heal (#231): a history error must not reach Discord raw."""
+
+    def setUp(self) -> None:
+        self.registry = CommandRegistry()
+        self.secrets = SecretRegistry([FAKE_KEY, FAKE_TOKEN])
+        self.logger = logging.getLogger("test_heal_command")
+        self.logger.handlers.clear()
+        self.logger.addHandler(logging.StreamHandler(io.StringIO()))
+        self.logger.propagate = False
+        register_heal(
+            self.registry,
+            cooldown=Cooldown(0),
+            limits=type("L", (), {"max_input_chars": 8000, "timeout_seconds": 25.0})(),
+            secrets=self.secrets,
+            logger=self.logger,
+        )
+        self.command = self.registry.get("heal")
+
+    async def test_history_exception_is_not_returned_and_is_redacted(self) -> None:
+        token = HEAL_CHANNEL.set(_FailingChannel())
+        try:
+            with self.assertLogs(self.logger, level="WARNING") as logs:
+                reply = await self.command.handler("!heal")
+        finally:
+            HEAL_CHANNEL.reset(token)
+
+        self.assertEqual(reply, "⚠️ Nu pot citi istoricul canalului.")
+        self.assertNotIn(FAKE_KEY, reply)
+        self.assertNotIn("/home/secret", reply)
+        logged = "\n".join(logs.output)
+        self.assertIn(REDACTED, logged)
+        self.assertNotIn(FAKE_KEY, logged)
 
 
 if __name__ == "__main__":
