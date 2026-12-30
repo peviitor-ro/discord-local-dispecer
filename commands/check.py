@@ -16,7 +16,7 @@ import time
 from typing import Awaitable, Callable
 
 from commands.dispatch import DispatchResult, dispatch_message
-from commands.task import find_cli
+from commands.task import find_cli, task_env
 from commands.registry import Command, CommandRegistry
 from providers.base import PROVIDER_NOT_CONFIGURED_MESSAGE, ProviderResponse, max_retry_after
 from providers.fallback import PROVIDER_ORDER
@@ -98,7 +98,7 @@ async def _agy_auth() -> str:
         return "neinstalat"
     try:
         proc = await asyncio.create_subprocess_exec(
-            binary, "auth", "status",
+            binary, "login", "--status",
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
@@ -107,11 +107,12 @@ async def _agy_auth() -> str:
         return "neautentificat"
     if proc.returncode != 0:
         return "neautentificat"
-    text = stdout.decode("utf-8", "replace")
-    for line in text.splitlines():
-        if "account" in line.lower() or "logged" in line.lower():
-            return "autentificat"
-    return "autentificat"
+    text = (stdout.decode("utf-8", "replace") + stderr.decode("utf-8", "replace")).lower()
+    if proc.returncode != 0 or "error" in text:
+        return "neautentificat"
+    if "account" in text or "logged" in text or "login" in text:
+        return "autentificat"
+    return "neautentificat"
 
 
 async def _agy_quota() -> str:
@@ -121,7 +122,7 @@ async def _agy_quota() -> str:
         return "necunoscută"
     try:
         proc = await asyncio.create_subprocess_exec(
-            binary, "rate_limit",
+            binary, "usage",
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
