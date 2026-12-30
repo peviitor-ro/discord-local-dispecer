@@ -712,6 +712,37 @@ class TaskProviderConfigTests(unittest.IsolatedAsyncioTestCase):
             ki.assert_not_awaited()
 
 
+    async def test_stdout_stderr_boundary_keeps_retry_after_and_clean_reason(self) -> None:
+        """#230: separatorul dintre stdout și stderr e newline real, nu '\\n' literal."""
+        from unittest.mock import patch
+
+        import commands.github as github_module
+        import commands.task as task_module
+
+        class FakeProc:
+            returncode = 1
+
+            async def communicate(self):
+                # Marcajul împărțit între stdout și stderr: doar newline-ul real îl reface.
+                return b"daily limit retry-after:", b"3600s"
+
+        async def fake_exec(*args, **kwargs):
+            return FakeProc()
+
+        with patch.object(task_module.asyncio, "create_subprocess_exec", side_effect=fake_exec), \
+             patch.object(task_module, "find_opencode", return_value="opencode-stub"), \
+             patch.object(github_module.asyncio, "create_subprocess_exec", side_effect=fake_exec), \
+             patch.object(github_module, "find_cli", return_value="agy-stub"):
+            res_task = await task_module.run_opencode("cerere", secrets=self.secrets)
+            res_github = await github_module.run_agy("cerere", secrets=self.secrets)
+
+        for name, res in (("!task", res_task), ("!github", res_github)):
+            with self.subTest(name=name):
+                self.assertEqual(res.status_code, 429)
+                self.assertEqual(res.retry_after, 3600.0)
+                self.assertNotIn("\\n", res.error or "")
+
+
     async def test_timeout_kills_cli_children_in_all_three_runners(self) -> None:
         import asyncio
         import signal
@@ -852,6 +883,13 @@ class CliLimitRegistryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(extract_retry_after_seconds("retry-after: 2m"), 120.0)
         self.assertEqual(extract_retry_after_seconds("Please try again in 3 minutes"), 180.0)
         self.assertEqual(extract_retry_after_seconds("try again in 1 hour"), 3600.0)
+        # #230: marcajul cade la granița stdout/stderr (separator newline real).
+        self.assertEqual(extract_retry_after_seconds("error: retry-after\n3600"), 3600.0)
+        self.assertEqual(extract_retry_after_seconds("error: retry-after\n3600s"), 3600.0)
+        self.assertEqual(extract_retry_after_seconds("error: try again in\n15 minutes"), 900.0)
+        # regresie: separatorul literal "\n" (două caractere) nu trebuie să pară newline.
+        self.assertIsNone(extract_retry_after_seconds("error: retry-after\\n3600"))
+        self.assertIsNone(extract_retry_after_seconds("error: try again in\\n15 minutes"))
         self.assertIsNone(extract_retry_after_seconds("Free usage limit reached"))
         self.assertIsNone(extract_retry_after_seconds("retry-after: 0"))
         self.assertIsNone(extract_retry_after_seconds("retry-after: 999999999"))
