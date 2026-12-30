@@ -426,7 +426,7 @@ async def run_agent(
         raw = extracted
     else:
         raw = strip_ansi(stdout_text)
-    combined = stdout_text + "\\n" + stderr_text
+    combined = stdout_text + "\n" + stderr_text
     text = secrets.redact(raw) if secrets is not None else raw
     if proc.returncode != 0:
         check_text = secrets.redact(combined) if secrets is not None else combined
