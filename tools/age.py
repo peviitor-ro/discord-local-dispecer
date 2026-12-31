@@ -84,6 +84,21 @@ def _secrets(reg: SecretRegistry | None) -> SecretRegistry:
     return reg if reg is not None else SecretRegistry()
 
 
+async def _terminate_proc(proc) -> None:
+    """Uccide grupul de procese și aștecă terminația (reutilizat de CancelledError/Timeout/OSError)."""
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except (OSError, ProcessLookupError):
+        try:
+            proc.kill()
+        except ProcessLookupError:
+            pass
+    try:
+        await proc.wait()
+    except ProcessLookupError:
+        pass
+
+
 async def run_argv(
     argv: tuple[str, ...],
     *,
@@ -102,23 +117,18 @@ async def run_argv(
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             start_new_session=True,
-            # Fișierele (plaintext/identitate) sunt create direct 0600, fără fereastră până la chmod (#186).
             umask=0o077,
         )
         stdout, stderr = await asyncio.wait_for(proc.communicate(stdin), timeout=timeout)
+    except asyncio.CancelledError:
+        # #246: la anulare externa (CancelledError e BaseException in 3.11+),
+        # ramura de cleanup nu se execută; uccide procesul copil înainte de a relua anularea.
+        if proc is not None:
+            await _terminate_proc(proc)
+        raise
     except (OSError, asyncio.TimeoutError):
         if proc is not None:
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except (OSError, ProcessLookupError):
-                try:
-                    proc.kill()
-                except ProcessLookupError:
-                    pass
-            try:
-                await proc.wait()
-            except ProcessLookupError:
-                pass
+            await _terminate_proc(proc)
         logger.error("Tool %s eșuat: %s", argv[0], friendly_error_message())
         return ToolResult(False, friendly_error_message())
     raw = stdout.decode("utf-8", "replace").strip()
