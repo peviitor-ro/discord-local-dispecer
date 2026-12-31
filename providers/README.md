@@ -1,6 +1,6 @@
 # 🔌 `providers/` — provideri LLM (OpenRouter + GroqCloud) și configurare
 
-Folderul `providers/` conține integrarea cu **OpenRouter** (prioritar) și **GroqCloud** (fallback). Documentația corespunde versiunii **v0.1.0** (`pyproject.toml: 0.1`); fallback-ul explicit `OpenRouter → Groq` a fost introdus în `v0.0.3` (`providers/fallback.py`), iar în v0.1.0 lanțul are un buget global și propagă `retry-after` (#132/#133). În cadrul fiecărui provider o coadă de modele free (`DEFAULT_FREE_MODELS` pentru OpenRouter, `DEFAULT_FALLBACK_MODELS` pentru Groq).
+Folderul `providers/` conține integrarea cu **OpenRouter** (prioritar) și **GroqCloud** (fallback). Documentația corespunde versiunii **v0.1** (`pyproject.toml: 0.1`); fallback-ul explicit `OpenRouter → Groq` a fost introdus în `v0.0.3` (`providers/fallback.py`), iar în v0.1 lanțul are un buget global și propagă `retry-after` (#132/#133). În cadrul fiecărui provider o coadă de modele free (`DEFAULT_FREE_MODELS` pentru OpenRouter, `DEFAULT_FALLBACK_MODELS` pentru Groq).
 
 ## Ce conține
 
@@ -37,9 +37,9 @@ Folderul `providers/` conține integrarea cu **OpenRouter** (prioritar) și **Gr
 | --- | --- | --- |
 | `OPENROUTER_API_KEY` | *(gol — opțional)* | Cheia OpenRouter; fără ea, fallback-ul sare la Groq. |
 | `OPENROUTER_MODEL` | `openrouter/free` | Router gratuit OpenRouter; poți specifica orice ID din catalog (`*:free`). Pe erori retryable se încearcă apoi coada `DEFAULT_FREE_MODELS` din `openrouter.py`: `openrouter/free`, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free`, `nvidia/nemotron-3.5-lightning:free`, `liquid/lfm-3-1.7b:free`. |
-| `GROQ_API_KEY` | *(gol — opțional dacă OpenRouter e configurat)* | Cheia API GroqCloud; fără ea, `generate()` întoarce `PROVIDER_NOT_CONFIGURED_MESSAGE` și fallback-ul sare la OpenRouter. |
+| `GROQ_API_KEY` | *(gol — opțional dacă OpenRouter e configurat)* | Cheia API GroqCloud; fără ea, Groq întoarce `PROVIDER_NOT_CONFIGURED_MESSAGE` și este sărit de fallback (ordinea rămâne OpenRouter → Groq, deci rămâne doar OpenRouter dacă e configurat). |
 | `GROQ_MODEL` | `openai/gpt-oss-120b` | ID-ul modelului. Lista de fallback (`DEFAULT_FALLBACK_MODELS` în `groq.py`): `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`. Vezi [deprecierile Groq](https://console.groq.com/docs/deprecations) înainte de a-l schimba. |
-| `MAX_INPUT_CHARS` | `8000` | Limită de input; mesajele mai lungi sunt trunchiate cu avertisment. |
+| `MAX_INPUT_CHARS` | `8000` | Limită de input citită din fișierul fiecărui provider pentru cererea HTTP a acelui provider; limita globală aplicată de `dispatch_message` / `ResourceLimits` se citește din `providers/groq.env` (#85). |
 | `MAX_OUTPUT_TOKENS` | `4096` | Numărul maxim de tokenuri cerute în răspuns. |
 | `TIMEOUT_SECONDS` | `25` | Timeout ferm al cererii HTTP către `https://openrouter.ai/api/v1/chat/completions` sau `https://api.groq.com/openai/v1/chat/completions`. |
 

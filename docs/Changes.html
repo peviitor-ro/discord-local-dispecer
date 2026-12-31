@@ -29,9 +29,35 @@
   </header>
 
   <main>
+    <section id="v0.1.1">
+      <h2>v0.1.1 — Stabilizare post-v0.1 (în pregătire)</h2>
+      <p class="note"><strong>Status:</strong> milestone <code>v0.1.1</code> deschis; modificările sunt pe <code>main</code>, după tag-ul și
+        <a href="https://github.com/peviitor-ro/discord-local-dispecer/releases/tag/v0.1">GitHub Release v0.1</a>.</p>
+
+      <h3>Issues Fixed</h3>
+      <table>
+        <thead><tr><th>Issue</th><th>Rezolvare</th></tr></thead>
+        <tbody>
+          <tr><td><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/241">#241</a></td><td><code>!heal</code> respectă contractul <code>run_argv</code> / <code>ToolResult</code> la crearea issue-urilor pe GitHub (<a href="https://github.com/peviitor-ro/discord-local-dispecer/pull/253">PR #253</a>)</td></tr>
+          <tr><td><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/242">#242</a></td><td><code>!heal</code> aplică cooldown-ul și transmite <code>limit_registry</code> în lanțul CLI; nu mai întoarce erori brute (<code>retry-after</code> / 429 tratat sigur) și are parse/loguri redactate (<a href="https://github.com/peviitor-ro/discord-local-dispecer/pull/253">PR #253</a>)</td></tr>
+          <tr><td><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/243">#243</a></td><td><code>!check</code>: eliminat <code>NameError</code>-ul din <code>_agy_auth</code> când <code>agy</code> este autentificat (<a href="https://github.com/peviitor-ro/discord-local-dispecer/pull/253">PR #253</a>)</td></tr>
+        </tbody>
+      </table>
+
+      <h3>Known Issues / Urmărire</h3>
+      <p class="known">Lista completă a issue-urilor deschise pentru următorul release este în
+        <a href="https://github.com/peviitor-ro/discord-local-dispecer/milestone/5">milestone-ul v0.1.1</a>. Drift-ul de documentație
+        (<code>!heal</code> și versiuni) este urmărit în <a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/244">#244</a> și
+        actualizarea documentației după validare în <a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/86">#86</a>.
+        Validarea manuală pentru <code>v0.1</code> este urmărită transparent în
+        <a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/252">#252</a>; până la publicarea ei,
+        <a href="TestResults.html">TestResults.html</a> rămâne snapshot-ul real <code>v0.0.3</code>.</p>
+    </section>
+
     <section id="v0.1">
       <h2>v0.1 — Release v0.1</h2>
-      <p class="note"><strong>Status:</strong> release <code>v0.1</code> (milestone <code>v0.1</code>).</p>
+      <p class="note"><strong>Status:</strong> release publicat:
+        <a href="https://github.com/peviitor-ro/discord-local-dispecer/releases/tag/v0.1">GitHub Release v0.1</a> (milestone <code>v0.1</code>).</p>
       <h3>Major changes</h3>
       <ul>
         <li><strong>Comanda <code>!heal</code></strong> — transcript + parse + creare issue pentru recuperare din erori.</li>

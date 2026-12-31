@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
+import re
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -34,6 +36,10 @@ class ReadmeDriftTests(unittest.TestCase):
         self.assertIn("| `!update-llms` |", README)
         self.assertIn("| `!github <cerere>` |", README)
         self.assertIn("| `!version` |", README)
+        # #244: !heal deschide efectiv issue-uri, nu mai e stub „în curs de implementare”.
+        self.assertIn("| `!heal` |", README)
+        self.assertNotIn("nu deschide încă issue-uri", README)
+        self.assertNotIn("Comandă în curs de implementare (#219)", README)
         # #203: sintaxa cu mențiunea botului este documentată.
         self.assertIn("`@bot !check`", README)
         # #139: MAX_OUTPUT_TOKENS e validat în cod, nu doar menționat.
@@ -66,11 +72,13 @@ class ReadmeDriftTests(unittest.TestCase):
         ):
             self.assertNotIn(stale, COMMANDS_README)
 
-        for module in ("help", "check", "task", "github", "update_llms", "version"):
+        for module in ("help", "check", "task", "github", "update_llms", "version", "heal"):
             imported = importlib.import_module(f"commands.{module}")
             self.assertTrue(callable(getattr(imported, "register", None)))
             self.assertIn(f"from commands import {module} as {module}_cmd", COMMANDS_README)
             self.assertIn(f"{module}_cmd.register(", COMMANDS_README)
+        # #244: exemplul de înregistrare !heal transmite limit_registry partajat, ca discord-agent.py.
+        self.assertIn("limit_registry=limit_registry", COMMANDS_README)
 
         spec = importlib.util.spec_from_file_location(
             "discord_agent_readme", ROOT_DIR / "discord-agent.py"
@@ -125,6 +133,30 @@ class ReadmeDriftTests(unittest.TestCase):
         self.assertIn('version = "0.1"', pyproject)
         self.assertIn("OpenRouter", pyproject)
         self.assertNotIn("Groq-only", pyproject)
+
+    def test_version_consistent_across_docs(self) -> None:
+        # #244/#86: versiunea de release este v0.1 (nu v0.1.0 și nu v0.0.3 în index/SECURITY).
+        version = tomllib.loads((ROOT_DIR / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+        tag = f"v{version}"
+        index_html = (ROOT_DIR / "docs" / "index.html").read_text(encoding="utf-8")
+        security = (ROOT_DIR / "SECURITY.md").read_text(encoding="utf-8")
+        providers_readme = (ROOT_DIR / "providers" / "README.md").read_text(encoding="utf-8")
+        test_results = (ROOT_DIR / "docs" / "TestResults.html").read_text(encoding="utf-8")
+
+        self.assertIn(f"`{tag}`", README)
+        self.assertIn(f"Versiunea curentă:</strong> <code>{tag}</code>", index_html)
+        self.assertIn(f"| {tag} | ✅ |", security)
+        self.assertIn(f"versiunii **{tag}** (`pyproject.toml: {version}`)", providers_readme)
+        self.assertNotIn("v0.1.0", providers_readme)
+
+        # Descrierea TestResults.html din index trebuie să reflecte tag-ul din snapshot-ul real.
+        match = re.search(r"<th>Tag</th><td><code>([^<]+)</code></td>", test_results)
+        self.assertIsNotNone(match)
+        assert match is not None
+        self.assertIn(
+            f"TestResults.html</a> — rezultatele validării manuale pentru tag-ul <code>{match.group(1)}</code>",
+            index_html,
+        )
 
     def test_systemd_uninstall_troubleshooting_and_release_checklist(self) -> None:
         for snippet in (
