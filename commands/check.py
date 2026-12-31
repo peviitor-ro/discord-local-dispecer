@@ -102,10 +102,8 @@ async def _agy_auth() -> str:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
-        stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=10.0)
+        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=10.0)
     except (OSError, asyncio.TimeoutError):
-        return "neautentificat"
-    if proc.returncode != 0:
         return "neautentificat"
     text = (stdout.decode("utf-8", "replace") + stderr.decode("utf-8", "replace")).lower()
     if proc.returncode != 0 or "error" in text:
@@ -126,13 +124,16 @@ async def _agy_quota() -> str:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
-        stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=10.0)
+        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=10.0)
     except (OSError, asyncio.TimeoutError):
+        proc.kill()
         return "necunoscută"
     if proc.returncode != 0:
         return "necunoscută"
     value = stdout.decode("utf-8", "replace").strip()
-    return value or "necunoscută"
+    if not value or "error" in value.lower():
+        return "necunoscută"
+    return value[:120]
 
 
 async def _cli_detail(name: str) -> str:

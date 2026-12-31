@@ -118,7 +118,7 @@ def build_command_registry(
         logger=logger,
     )
     register_version(registry, cooldown=cooldown)
-    register_heal(registry, cooldown=cooldown, limits=limits, secrets=secrets, logger=logger)
+    register_heal(registry, cooldown=cooldown, limits=limits, secrets=secrets, logger=logger, limit_registry=limit_registry)
     return registry
 
 

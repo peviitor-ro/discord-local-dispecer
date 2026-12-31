@@ -12,6 +12,7 @@ Pachetul `commands/` conține logica de **interpretare, verificare și distribui
 | `check.py` | `register()`: comanda `!check` — health-check real prin lanțul de fallback OpenRouter → Groq. Afișează `🔁 Ordine fallback: ...` (din `PROVIDER_ORDER`), starea și latența fiecărui provider (`✅ <provider>: OK (...)`, `❌ <provider>: eșec (...)`), modelul câștigător, secțiunea „Modele configurate” (modelul setat în env + status configurat/neconfigurat, fără chei), gărzi active și răspuns de test. Rulează **prin `dispatch_message`** cu `provider_calls` injectat (#37, #97, #101), fără gărzi duplică și cu un singur apel de dispecere (o singură cooldown, redacție și paginare). |
 | `task.py` | `register()`: comanda `!task <cerere>` — rulează promptul prin `opencode run --auto`, cu fallback automat la `kilo run --auto` și apoi la `agy -p ... --mode auto` la limită zilnică sau CLI lipsă (#107, #108, #224), folosind rolul din `rol_agent.info` + instrucțiunile tool-urilor din `tools/github.py` și `tools/age.py` (#117). Ordinea/activarea providerilor vine din `TASK_PROVIDERS` (`.env`, #110); mediul subprocesselor e filtrat prin `task_env()` (#142). Conține și `CliLimitRegistry` (#214): reține limitele CLI între comenzi și reporniri (`.opencode-data/cli-limits.json`, atomic, `0600`), sare peste CLI-urile în backoff (durata din `retry-after` sau 15 min default) și șterge marcajul la primul succes. Trecând prin `dispatch_message`, primește aceleași gărzi; dacă tot lanțul e limitat, întoarce `429` → mesaj sigur (fără `retry_after` spre cooldown-ul global al botului). `provider_call` și `limit_registry` sunt injectabile, deci testabil fără subprocess real. |
 | `github.py` | `register()`: comanda `!github <cerere>` — acțiuni GitHub prin providerii configurați din `TASK_PROVIDERS` (OpenCode → Kilo) cu fallback final la `agy` (Antigravity CLI) la limită zilnică / CLI lipsă (#111, #120). Folosește `build_task_prompt` (rol + instrucțiunile `tools/github.py`), partajează `CliLimitRegistry` cu `!task` (#214) și trece prin `dispatch_message` (cooldown, trunchiere, redacție, paginare). `provider_call`/`chain`/`limit_registry` sunt injectabile, deci testabil fără subprocess. |
+| `heal.py` | `register()`: comanda `!heal` (#219) — analizează transcriptul canalului și propune issue-uri GitHub (max 3), folosind rolul agentului și `tools/github.py`; trece prin `dispatch_message` (cooldown, trunchiere, redacție, paginare). |
 | `update_llms.py` | `register()`: comanda `!update-llms` (#105) — interoghează catalogul live Groq/OpenRouter și actualizează doar linia `GROQ_MODEL` / `OPENROUTER_MODEL` când modelul configurat e deprecat; cheile și restul fișierului rămân intacte, iar pe eroare de catalog configurația nu e atinsă. Clientul HTTP și căile `.env` sunt injectabile, deci testabil fără rețea. |
 | `version.py` | `register()`: comanda `!version` (#202) — afișează versiunea din `pyproject.toml` (`tomllib`, fără constantă duplicată), `git describe --tags --always` (timeout 2s, fără shell), folderul (`ROOT_DIR.name`) și serviciul (`<folder>.service`), hostname-ul, versiunea Python și `PROVIDER_ORDER`. Nu apelează LLM și nu face rețea, nu afișează căi complete sau `.env`, respectă cooldown-ul (ca `!help`) și e testabilă cu `root_dir` injectabil / `subprocess.run` mockuit. |
 | `__init__.py` | Marchează pachetul Python. |
@@ -49,6 +50,7 @@ from commands import github as github_cmd
 from commands import help as help_cmd
 from commands import task as task_cmd
 from commands import update_llms as update_llms_cmd
+from commands import heal as heal_cmd
 from commands import version as version_cmd
 
 help_cmd.register(registry, role_text, secrets=secrets, cooldown=cooldown)
@@ -65,6 +67,7 @@ task_cmd.register(registry, role_text=role_text, cooldown=cooldown, limits=limit
 github_cmd.register(registry, role_text=role_text, cooldown=cooldown, limits=limits, secrets=secrets, logger=logger)
 update_llms_cmd.register(registry, cooldown=cooldown, limits=limits, secrets=secrets, logger=logger)
 version_cmd.register(registry, cooldown=cooldown)
+heal_cmd.register(registry, cooldown=cooldown, limits=limits, secrets=secrets, logger=logger)
 # aici se adaugă și comanda nouă: my_cmd.register(registry, ...)
 ```
 

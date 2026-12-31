@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from commands.registry import Command, CommandRegistry
+from security.resource_guards import RATE_LIMIT_MESSAGE
 from security.redaction import SecretRegistry, redact_exception
 from tools.github import issue_create_args, run_argv
 
@@ -55,13 +56,15 @@ def build_transcript(messages, client_user_id, secrets):
 
 
 def parse_candidates(text):
-    m = re.search(r"\[.*\]", text or "", re.S)
-    if not m:
-        return []
-    try:
-        data = json.loads(m.group(0))
-    except Exception:
-        return []
+    text = text or ""
+    data = None
+    start = text.find("[")
+    while start != -1:
+        try:
+            data, _ = json.JSONDecoder().raw_decode(text[start:])
+            break
+        except ValueError:
+            start = text.find("[", start + 1)
     if not isinstance(data, list):
         return []
     out = []
@@ -74,9 +77,12 @@ def parse_candidates(text):
                 continue
             pathpart = r.split(":")[0]
             p = (ROOT_DIR / pathpart).resolve()
-            if pathpart and ".." not in pathpart and p.is_file() and str(p).startswith(str(ROOT_DIR)):
+            if pathpart and not pathpart.startswith("..") and p.is_file() and p.is_relative_to(ROOT_DIR.resolve()):
                 refs.append(r)
-        ids = [str(x) for x in (c.get("message_ids") or [])]
+        raw_ids = c.get("message_ids") or []
+        if isinstance(raw_ids, (str, int)):
+            raw_ids = [raw_ids]
+        ids = [str(x) for x in raw_ids]
         if not ids or not refs:
             continue
         out.append({
@@ -89,8 +95,10 @@ def parse_candidates(text):
     return out
 
 
-def register(registry, *, cooldown, limits, secrets, logger):
+def register(registry, *, cooldown, limits, secrets, logger, limit_registry=None):
     async def handler(content):
+        if not cooldown.allow():
+            return ""
         channel = HEAL_CHANNEL.get()
         if channel is None:
             return "⚠️ Canal indisponibil."
@@ -102,10 +110,7 @@ def register(registry, *, cooldown, limits, secrets, logger):
         try:
             messages = [m async for m in channel.history(limit=50)]
         except Exception as exc:
-            logger.warning(
-                "!heal: nu pot citi istoricul: %s",
-                redact_exception(exc, secrets),
-            )
+            logger.warning("!heal: nu pot citi istoricul: %s", redact_exception(exc, secrets))
             return "⚠️ Nu pot citi istoricul canalului."
         transcript = build_transcript(messages, client_user_id, secrets)
         prompt = (
@@ -113,9 +118,16 @@ def register(registry, *, cooldown, limits, secrets, logger):
             "Răspunde STRICT cu array JSON. Transcript:\n<<<\n" + transcript + "\n>>>"
         )
         from commands.task import run_task_chain
-        resp = await run_task_chain(prompt, secrets=secrets)
+        kwargs = {"secrets": secrets}
+        if limit_registry is not None:
+            kwargs["limit_registry"] = limit_registry
+        kwargs["logger"] = logger
+        resp = await run_task_chain(prompt, **kwargs)
         if not resp.ok:
-            return f"⚠️ Eroare analiză: {resp.error}"
+            if resp.status_code == 429:
+                return RATE_LIMIT_MESSAGE
+            logger.warning("!heal: analiză eșuată: %s", redact_exception(Exception(resp.error), secrets))
+            return "⚠️ Eroare analiză. Încercă mai târziu."
         candidates = parse_candidates(resp.text or "")
         created = []
         for c in candidates[:MAX_ISSUES]:
@@ -128,11 +140,11 @@ def register(registry, *, cooldown, limits, secrets, logger):
             title = "[bug] " + c["title"]
             args = issue_create_args(title, body, labels=("bug",))
             try:
-                rc, out, err = await run_argv(args, timeout=60, secrets=secrets)
-                if rc == 0:
-                    created.append(out.strip())
+                res = await run_argv(args, timeout=60, secrets=secrets)
+                if res.ok:
+                    created.append(res.output.strip())
             except Exception as exc:
-                logger.warning("issue create failed: %s", exc)
+                logger.warning("issue create failed: %s", redact_exception(exc, secrets))
         lines = [f"Analizate {len(messages)} mesaje. Candidați confirmați: {len(candidates)}. Issue-uri create: {len(created)}."]
         for u in created:
             lines.append(u)
