@@ -33,10 +33,11 @@
 
   <main>
     <p class="note"><strong>Notă de versiune (transparență):</strong> pagina conține snapshot-ul istoric al validării manuale pentru
-      <code>v0.0.3</code> (27 decembrie 2026), păstrat nemodificat. Validarea manuală pentru <code>v0.1</code> (upgrade pe Raspberry Pi,
-      OpenRouter real, comenzi Discord inclusiv <code>!heal</code> după fixurile #241/#242/#243) este urmărită în
-      <a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/252">issue #252</a> și nu a fost încă publicată aici;
-      rezultatele vor fi adăugate numai după rularea reală, fără tokenuri sau chei API.</p>
+      <code>v0.0.3</code> (27 decembrie 2026), păstrat nemodificat. Validarea manuală pentru <code>v0.1</code> (mesaje Discord simulate,
+      inclusiv <code>!heal</code>, după fixurile #241/#242/#243) a fost efectuată local prin simulare a mesajelor Discord prin
+      <code>AgentHandler</code> (fără rețea, fără secret reale) și este publicată aici în secțiunea <a href="#v0-1">v0.1</a> de mai jos;
+      rezultatele reale de pe Raspberry Pi (OpenRouter real, Discord live) sunt urmărite în
+      <a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/252">issue #252</a>.</p>
 
     <section id="tag">
       <h2>Versiune testată</h2>
@@ -153,11 +154,100 @@
       </ul>
       <p class="note"><strong>Amânate pentru <code>v0.1.0</code>:</strong>
         <a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/97">#97</a> — extinderea <code>!check</code> cu afișarea ordinii de fallback și probarea ambilor provideri;
-        <a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/86">#86</a> — actualizarea completă a documentației/indicațiilor pentru utilizator după validare;
         <a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/89">#89</a> — curățenie opțională (cod mort în fallback, alias <code>groq_generate</code>, caz <code>!</code> gol).</p>
+    </section>
+
+    <section id="v0-1">
+      <h2>Validare manuală v0.1 (simulare mesaje Discord)</h2>
+      <table>
+        <tbody>
+          <tr><th>Versiune</th><td><code>v0.1</code> (<code>pyproject.toml: 0.1</code>)</td></tr>
+          <tr><th>Commit</th><td><code>9c2eb11</code> (HEAD pe <code>main</code>)</td></tr>
+          <tr><th>Data validării</th><td>31 decembrie 2026</td></tr>
+          <tr><th>Mediu</th><td>Simulare locală prin <code>AgentHandler.on_message()</code> (fără client Discord real, fără rețea, fără secret reale)</td></tr>
+          <tr><th>Scope</th><td>Mesaje Discord simulate: mesaj obișnuit → LLM, <code>!help</code>, <code>@bot !check</code> (handler, nu LLM), filtrare mențiuni (#78/#83), cooldown, mesaj gol + atașament (text-only), comandă necunoscută, funcții <code>!heal</code> (<code>build_transcript</code>, <code>build_heal_prompt</code>, <code>parse_candidates</code>)</td></tr>
+          <tr><th>Rezultat</th><td><strong>✅ 20/20 verificări au trecut</strong> — 10 scenarii AgentHandler + 10 funcții !heal, zero eșecuri</td></tr>
+        </tbody>
+      </table>
+
+      <h3>Scenarii Discord simulate</h3>
+      <table>
+        <thead><tr><th>Verificare</th><th>Mesaj simulat (ca de la Discord)</th><th>Rezultat</th></tr></thead>
+        <tbody>
+          <tr>
+            <td>Mesaj obișnuit → LLM</td>
+            <td><code>Salut, cum e sistemul?</code> (fără mențiune, utilizator permis)</td>
+            <td>✅ Răspuns LLM trimis în canal</td>
+          </tr>
+          <tr>
+            <td><code>@bot !check</code> (#203)</td>
+            <td><code>&lt;@999&gt; !check</code> cu mențiune bot</td>
+            <td>✅ Rulează handlerul (nu LLM): <code>Conexiune LLM: OK (openrouter)</code></td>
+          </tr>
+          <tr>
+            <td><code>!help</code></td>
+            <td><code>!help</code> în canal permis</td>
+            <td>✅ Lista comenzilor active și rolul agentului</td>
+          </tr>
+          <tr>
+            <td>Alt utilizator ignorat (allowlist)</td>
+            <td><code>salut</code> de la user_id ≠ allowed</td>
+            <td>✅ Ignorat silențios, fără răspuns</td>
+          </tr>
+          <tr>
+            <td>Mențiune alt utilizator (#78)</td>
+            <td><code>&lt;@555&gt; salut</code></td>
+            <td>✅ Ignorat; cooldown ne-consumat</td>
+          </tr>
+          <tr>
+            <td><code>@everyone</code> permis</td>
+            <td><code>@everyone hello</code></td>
+            <td>✅ Răspunde</td>
+          </tr>
+          <tr>
+            <td>Mențiune rol ignorat (#78/#83)</td>
+            <td><code>Hey &lt;@&amp;1585298852540325920&gt;</code></td>
+            <td>✅ Ignorat</td>
+          </tr>
+          <tr>
+            <td>Mesaj gol + atașament → text-only</td>
+            <td><code>""</code> cu atașament</td>
+            <td>✅ Mesaj politicos: suport text-only</td>
+          </tr>
+          <tr>
+            <td>Comandă necunoscută</td>
+            <td><code>!nu-exista</code></td>
+            <td>✅ Avertizează: <code>Comandă necunoscută</code></td>
+          </tr>
+          <tr>
+            <td>Cooldown blochează</td>
+            <td>Două mesaje rapide în fereastra de cooldown</td>
+            <td>✅ Al doilea blocat, fără apel provider</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>Funcții <code>!heal</code> validate</h3>
+      <table>
+        <thead><tr><th>Verificare</th><th>Rezultat</th></tr></thead>
+        <tbody>
+          <tr><td><code>build_transcript</code> includează [id=...]</td><td>✅ ID-urile mesajelor prezente</td></tr>
+          <tr><td><code>build_transcript</code> redacță secrete</td><td>✅ Cheile din SecretRegistry sunt redactate</td></tr>
+          <tr><td><code>build_transcript</code> etichetează [BRIDGE]/[USER]</td><td>✅ Autori boti marcați [BRIDGE], ceilalți [USER]</td></tr>
+          <tr><td><code>build_heal_prompt</code> schema JSON</td><td>✅ Conține <code>root_cause_confirmed</code>, <code>message_ids</code>, <code>code_refs</code></td></tr>
+          <tr><td><code>build_heal_prompt</code> read-only</td><td>✅ Nu modifică fișiere, nu creează issue-uri singur</td></tr>
+          <tr><td><code>parse_candidates</code> candidat valid</td><td>✅ Acceptă, validează code_refs și message_ids existăți</td></tr>
+          <tr><td><code>parse_candidates</code> filtrează <code>root_cause_confirmed=false</code></td><td>✅ Exclude candidați neconfirmati</td></tr>
+          <tr><td><code>parse_candidates</code> filtrează message_id inexistent</td><td>✅ Exclude ID-uri nevalide</td></tr>
+          <tr><td><code>parse_candidates</code> filtrează code_ref inexistent</td><td>✅ Exclude ref-uri către fișiere absente</td></tr>
+          <tr><td><code>parse_candidates</code> array gol</td><td>✅ Returnează <code>[]</code></td></tr>
+        </tbody>
+      </table>
+      <p class="pass"><strong>Concluzie v0.1:</strong> Toate scenariile de mesaje Discord (inclusiv <code>!heal</code>) trec în simulare.
+        Validarea live pe Raspberry Pi cu OpenRouter real și Discord rămâne urmărită în <a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/252">issue #252</a>.</p>
     </section>
   </main>
 
-  <footer>Document asociat tag-ului <code>v0.0.3</code> — toate datele sunt redactate; sursa de adevăr rămâne codul din repository.</footer>
+  <footer>Documentează validările manuale pentru <code>v0.0.3</code> (snapshot istoric) și <code>v0.1</code> (simulare) — toate datele sunt redactate; sursa de adevăr rămâne codul din repository.</footer>
 </body>
 </html>
