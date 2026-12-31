@@ -3,17 +3,26 @@
 from __future__ import annotations
 
 import io
+import json
 import logging
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 import commands.check as check_module
 from commands.check import register as register_check
 from commands.dispatch import DISCORD_MAX_CHARS, split_for_discord
 from commands.github import github_chain, register as register_github, run_agy, run_github_chain
-from commands.heal import HEAL_CHANNEL, register as register_heal
+from commands.heal import (
+    HEAL_CHANNEL,
+    build_heal_prompt,
+    build_transcript,
+    parse_candidates,
+    register as register_heal,
+)
 from commands.help import register as register_help
 from commands.registry import Command, CommandRegistry
 from commands.task import CliLimitRegistry
@@ -22,6 +31,7 @@ from providers.openrouter import DEFAULT_FREE_MODELS
 from security.config import DEFAULT_TASK_PROVIDERS
 from security.redaction import REDACTED, SecretRegistry
 from security.resource_guards import RATE_LIMIT_MESSAGE, Cooldown
+from tools.github import ToolResult
 
 FAKE_KEY = "gsk_FAKEKEY123456789012345678901234567890"
 FAKE_TOKEN = "AAAAAAAAAAAAAAAAAAAAAAAAAA.BBBBBB.CCCCCCCCCCCCCCCCCCCCCCCCCCC"
@@ -720,8 +730,87 @@ class _FailingChannel:
         yield  # pragma: no cover - makes this an async generator
 
 
+class _HealAuthor:
+    def __init__(self, user_id: int, name: str = "user", bot: bool = False) -> None:
+        self.id = user_id
+        self.bot = bot
+        self._name = name
+
+    def __str__(self) -> str:
+        return self._name
+
+
+def _heal_message(mid: int, content: str, *, user_id: int = 42, bot: bool = False, reply_to: int | None = None):
+    return SimpleNamespace(
+        id=mid,
+        content=content,
+        author=_HealAuthor(user_id, "bridge" if user_id == 1 else "user", bot),
+        created_at=datetime(2026, 12, 31, 10, 25, 34, tzinfo=timezone.utc),
+        reference=SimpleNamespace(message_id=reply_to) if reply_to else None,
+    )
+
+
+class _FakeHistoryChannel:
+    _state = _FailingChannelState()
+
+    def __init__(self, newest_first):
+        self._messages = list(newest_first)
+
+    async def history(self, limit=50):
+        for m in self._messages[:limit]:
+            yield m
+
+
+class HealParsingTests(unittest.TestCase):
+    def test_transcript_has_ids_local_datetime_labels_and_redacts(self) -> None:
+        secrets = SecretRegistry([FAKE_KEY])
+        oldest = _heal_message(100, f"eroare cu {FAKE_KEY}", reply_to=99)
+        newest = _heal_message(200, "răspuns bot", user_id=1)
+        # channel.history întoarce cronologic descrescător (newest first).
+        text = build_transcript([newest, oldest], client_user_id=1, secrets=secrets)
+
+        expected_ts = datetime(2026, 12, 31, 10, 25, 34, tzinfo=timezone.utc).astimezone().strftime("%Y-%m-%d %H:%M:%S")
+        self.assertIn(f"[id=100] {expected_ts}", text)
+        self.assertIn("user [USER] (reply-to 99):", text)
+        self.assertIn(f"[id=200] {expected_ts} bridge [BRIDGE]: răspuns bot", text)
+        self.assertLess(text.index("[id=100]"), text.index("[id=200]"))
+        self.assertNotIn(FAKE_KEY, text)
+        self.assertIn(REDACTED, text)
+
+    def test_prompt_states_schema_message_ids_and_readonly(self) -> None:
+        prompt = build_heal_prompt("linie transcript [id=123]")
+        for key in ('"title"', '"symptom"', '"root_cause"', '"root_cause_confirmed"', '"code_refs"', '"message_ids"'):
+            self.assertIn(key, prompt)
+        self.assertIn("[id=...]", prompt)
+        self.assertIn("read-only", prompt)
+        self.assertIn("[]", prompt)
+        self.assertIn("<<<\nlinie transcript [id=123]\n>>>", prompt)
+
+    def test_parse_candidates_strict_filters(self) -> None:
+        payload = [
+            {"title": "A", "root_cause_confirmed": True, "code_refs": ["commands/heal.py:33"], "message_ids": ["100", "100"]},
+            # Timestamp-uri în loc de ID-uri Discord (exact ce s-a întâmplat live la #256/#257/#258).
+            {"title": "B timestamps", "root_cause_confirmed": True, "code_refs": ["commands/heal.py:33"], "message_ids": ["10:25:34"]},
+            # ID numeric, dar care nu există în transcript.
+            {"title": "C unknown", "root_cause_confirmed": True, "code_refs": ["commands/heal.py:33"], "message_ids": ["999999"]},
+            # Stringul "false" este truthy în Python, dar nu trebuie acceptat ca boolean true.
+            {"title": "D string false", "root_cause_confirmed": "false", "code_refs": ["commands/heal.py:33"], "message_ids": ["100"]},
+            # Doar referințe inexistente / în afara repo-ului.
+            {"title": "E bad refs", "root_cause_confirmed": True, "code_refs": ["../outside.py:1", "nu_exista.py:1"], "message_ids": ["100"]},
+            # Titlu gol → respins (altfel gh issue create ar eșua).
+            {"title": "  ", "root_cause_confirmed": True, "code_refs": ["commands/heal.py:33"], "message_ids": ["100"]},
+            # Scalar pentru message_ids și string pentru code_refs → acceptate, normalizate.
+            {"title": "F", "root_cause_confirmed": True, "code_refs": "commands/heal.py:10", "message_ids": 200},
+        ]
+        out = parse_candidates("Iată rezultatul:\n```json\n" + json.dumps(payload) + "\n```", {"100", "200"})
+        self.assertEqual([c["title"] for c in out], ["A", "F"])
+        self.assertEqual(out[0]["message_ids"], ["100"])
+        self.assertEqual(out[1]["message_ids"], ["200"])
+        self.assertEqual(out[1]["code_refs"], ["commands/heal.py:10"])
+
+
 class HealCommandTests(unittest.IsolatedAsyncioTestCase):
-    """!heal (#231): a history error must not reach Discord raw."""
+    """!heal: erori sigure (#231), creare/deduplicare issue-uri și limită (#257)."""
 
     def setUp(self) -> None:
         self.registry = CommandRegistry()
@@ -739,6 +828,31 @@ class HealCommandTests(unittest.IsolatedAsyncioTestCase):
         )
         self.command = self.registry.get("heal")
 
+    async def _run_with_llm(self, messages, candidates):
+        channel = _FakeHistoryChannel(messages)
+        llm_response = ProviderResponse(ok=True, text=json.dumps(candidates), provider="opencode")
+        list_result = ToolResult(True, json.dumps([{"body": "test\n<!-- bridge-heal: 101,102 -->\n"}]))
+        create_calls = []
+        create_counter = {"n": 900}
+
+        async def fake_run_argv(argv, **kwargs):
+            if list(argv[:2]) == ["gh", "issue"] and list(argv[2:3]) == ["list"]:
+                return list_result
+            create_calls.append(tuple(argv))
+            create_counter["n"] += 1
+            return ToolResult(True, f"https://github.com/peviitor-ro/discord-local-dispecer/issues/{create_counter['n']}")
+
+        token = HEAL_CHANNEL.set(channel)
+        try:
+            with patch("commands.task.run_task_chain", new=AsyncMock(return_value=llm_response)) as chain_mock, patch(
+                "commands.heal.run_argv", new=AsyncMock(side_effect=fake_run_argv)
+            ):
+                reply = await self.command.handler("!heal")
+                self.last_prompt = chain_mock.await_args.args[0]
+        finally:
+            HEAL_CHANNEL.reset(token)
+        return reply, create_calls
+
     async def test_history_exception_is_not_returned_and_is_redacted(self) -> None:
         token = HEAL_CHANNEL.set(_FailingChannel())
         try:
@@ -753,6 +867,56 @@ class HealCommandTests(unittest.IsolatedAsyncioTestCase):
         logged = "\n".join(logs.output)
         self.assertIn(REDACTED, logged)
         self.assertNotIn(FAKE_KEY, logged)
+
+    async def test_dedup_existing_and_intra_run_and_limit_on_created(self) -> None:
+        # history returnează newest first; transcriptul trebuie să conțină ID-urile 101..106.
+        messages = [_heal_message(100 + i, f"mesaj {100 + i}") for i in range(6, 0, -1)]
+
+        def cand(title, ids):
+            return {
+                "title": title,
+                "symptom": f"simptom {title}",
+                "root_cause": f"cauză {title}",
+                "root_cause_confirmed": True,
+                "code_refs": ["commands/heal.py:33"],
+                "message_ids": ids,
+            }
+
+        candidates = [
+            cand("duplicat existent", ["101"]),          # deja în markerul bridge-heal: 101,102
+            cand("nou 1", ["103"]),                      # creat
+            cand("duplicat în aceeași rulare", ["103"]), # împarte mesajul cu „nou 1” → sărit
+            cand("nou 2", ["104"]),                      # creat
+            cand("nou 3", ["105"]),                      # creat → atinge MAX_ISSUES=3
+            cand("peste limită", ["106"]),               # al 4-lea nou → nu se mai creează
+            cand("timestamps inventate", ["10:25:34"]),  # filtrat de parse_candidates → nu e nici candidat
+        ]
+        reply, create_calls = await self._run_with_llm(messages, candidates)
+
+        self.assertIn("[id=101]", self.last_prompt)
+        self.assertIn('"message_ids"', self.last_prompt)
+        self.assertIn("Analizate 6 mesaje. Candidați confirmați: 6. Issue-uri create: 3.", reply)
+        self.assertEqual(len(create_calls), 3)
+        joined = "\n".join(" ".join(c) for c in create_calls)
+        self.assertIn("bridge-heal: 103", joined)
+        self.assertIn("bridge-heal: 104", joined)
+        self.assertIn("bridge-heal: 105", joined)
+        self.assertNotIn("10:25:34", joined)
+        self.assertIn("Candidate necreate: 3 (duplicate/deja raportate: 2", reply)
+
+    async def test_no_valid_message_ids_creates_nothing(self) -> None:
+        messages = [_heal_message(101, "eroare")]
+        candidates = [{
+            "title": "doar timestamp",
+            "symptom": "x",
+            "root_cause": "y",
+            "root_cause_confirmed": True,
+            "code_refs": ["commands/heal.py:33"],
+            "message_ids": ["10:25:34"],
+        }]
+        reply, create_calls = await self._run_with_llm(messages, candidates)
+        self.assertIn("Candidați confirmați: 0. Issue-uri create: 0.", reply)
+        self.assertEqual(create_calls, [])
 
 
 if __name__ == "__main__":
