@@ -193,6 +193,18 @@ class AgentHandlerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(message.channel.sent), 1)
         self.assertIn("text-only", message.channel.sent[0])
 
+    async def test_empty_message_with_attachment_respects_cooldown(self) -> None:
+        # #245: ramura text-only/atașamente nu trebuie să ocolească cooldown-ul.
+        handler = self._handler()
+        first = make_message("", attachments=[SimpleNamespace()])
+        await handler.on_message(first)
+        self.assertEqual(len(first.channel.sent), 1)
+        self.assertIn("text-only", first.channel.sent[0])
+
+        second = make_message("", attachments=[SimpleNamespace()])
+        await handler.on_message(second)
+        self.assertEqual(second.channel.sent, [])
+
     async def test_non_command_calls_provider_and_sends_replies(self) -> None:
         seen: list[str] = []
 

@@ -206,6 +206,8 @@ class AgentHandler:
         # ── Mesaje goale / doar atașamente → mesaj politicos text-only ──
         if not content.strip():
             if message.attachments:
+                if not self.cooldown.allow():
+                    return
                 await self._send_replies(
                     message.channel,
                     ("⚠️ Suportul e text-only: atașamentele nu sunt procesate.",),
