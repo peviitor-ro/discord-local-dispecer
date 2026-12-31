@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from commands.registry import Command, CommandRegistry
-from providers.base import friendly_error_message, RATE_LIMIT_MESSAGE
+from security.resource_guards import RATE_LIMIT_MESSAGE
 from security.redaction import SecretRegistry, redact_exception
 from tools.github import issue_create_args, run_argv
 
@@ -127,7 +127,7 @@ def register(registry, *, cooldown, limits, secrets, logger, limit_registry=None
             if resp.status_code == 429:
                 return RATE_LIMIT_MESSAGE
             logger.warning("!heal: analiză eșuată: %s", redact_exception(Exception(resp.error), secrets))
-            return friendly_error_message()
+            return "⚠️ Eroare analiză. Încercă mai târziu."
         candidates = parse_candidates(resp.text or "")
         created = []
         for c in candidates[:MAX_ISSUES]:
