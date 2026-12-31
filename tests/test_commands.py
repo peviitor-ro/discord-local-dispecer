@@ -644,6 +644,25 @@ class VersionCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("🏷️ Bridge:", await cmd.handler("!version"))
         self.assertEqual(await cmd.handler("!version"), "")
 
+    async def test_version_reports_boot_commit_and_warns_when_disk_differs(self) -> None:
+        # #256: git pull pe disc fără restart — !version trebuie să arate buildul procesului și să avertizeze.
+        with patch("commands.version._git_describe", side_effect=["v0.1-4-old1234", "v0.1-6-e6e953c"]):
+            cmd, _ = self._register()
+            reply = await cmd.handler("!version")
+        lines = reply.splitlines()
+        self.assertIn("Commit: v0.1-4-old1234", lines[0])
+        self.assertNotIn("v0.1-6-e6e953c", lines[0])
+        self.assertTrue(any("v0.1-6-e6e953c" in line and "restart" in line for line in lines[1:]), reply)
+        self.assertIn("systemctl restart", reply)
+
+    async def test_version_no_drift_warning_when_disk_matches_boot(self) -> None:
+        with patch("commands.version._git_describe", return_value="v0.1-6-e6e953c"):
+            cmd, _ = self._register()
+            reply = await cmd.handler("!version")
+        self.assertIn("Commit: v0.1-6-e6e953c", reply)
+        self.assertEqual(reply.count("v0.1-6-e6e953c"), 1)
+        self.assertNotIn("⚠️", reply)
+
     async def test_version_missing_or_corrupt_pyproject_does_not_crash(self) -> None:
         for content in (None, "[project\nversion=", "project = 5", '[project]\nversion = ""'):
             with self.subTest(content=content), tempfile.TemporaryDirectory() as tmp:
