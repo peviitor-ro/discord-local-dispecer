@@ -190,6 +190,21 @@ def commit_push_commands(
     )
 
 
+async def _terminate_proc(proc) -> None:
+    """Uccide grupul de procese și aștecă terminația (reutilizat de CancelledError/Timeout/OSError)."""
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except (OSError, ProcessLookupError):
+        try:
+            proc.kill()
+        except ProcessLookupError:
+            pass
+    try:
+        await proc.wait()
+    except ProcessLookupError:
+        pass
+
+
 async def run_argv(
     argv: tuple[str, ...] | list[str],
     *,
@@ -208,19 +223,15 @@ async def run_argv(
             start_new_session=True,
         )
         stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+    except asyncio.CancelledError:
+        # #246: la anulare externa (CancelledError e BaseException in 3.11+),
+        # ramura de cleanup nu se execută; uccide procesul copil înainte de a relua anularea.
+        if proc is not None:
+            await _terminate_proc(proc)
+        raise
     except (OSError, asyncio.TimeoutError) as exc:
         if proc is not None:
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except (OSError, ProcessLookupError):
-                try:
-                    proc.kill()
-                except ProcessLookupError:
-                    pass
-            try:
-                await proc.wait()
-            except ProcessLookupError:
-                pass
+            await _terminate_proc(proc)
         logger.error("Tool %s eșuat: %s", argv[0], friendly_error_message())
         del exc
         return ToolResult(False, friendly_error_message())
